@@ -24,14 +24,25 @@ history:
   none: "<gray>No audit history found for %player%.</gray>"
   failed: "<red>Failed to fetch history: %error%</red>"
 
+# Vanish state labels (used by the vanish-change messages)
+vanish:
+  state-hidden: "is now hidden"
+  state-visible: "is now visible"
+
+# Creative inventory action labels (best-effort)
+creative-action:
+  take: "took"
+  place: "placed"
+  drop: "dropped"
+
 # Local log output
 logging:
-  gamemode-change: "[%time%] [OP] %player% changed gamemode from %oldmode% to %newmode%"
+  vanish-change: "[%time%] [VANISH] %player% %state% (via %plugin%)"
   console-command: "[%time%] [CONSOLE] %sender% ran /%command%"
-  player-command: "[%time%] %prefix%%player% ran %command%"
-  permission-command: "[%time%] [PERM] %player% ran %command%"
-  creative-inventory: "[%time%] %prefix%%player% took %amount%x %item% from creative inventory"
-  creative-inventory-detailed: "[%time%] %prefix%%player% took %amount%x %item% (%material%) from creative inventory"
+  player-command: "[%time%] %prefix%%player% ran %command% via %plugin%"
+  permission-command: "[%time%] [PERM] %player% ran %command% via %plugin%"
+  creative-inventory: "[%time%] %prefix%%player% %action% %amount%x %item% (creative)"
+  creative-inventory-detailed: "[%time%] %prefix%%player% %action% %amount%x %item% (%material%) (creative)"
   creative-item-drop: "[%time%] %player% dropped %amount%x %item% (%material%) from creative mode"
   creative-item-pickup: "[%time%] %picker% picked up %amount%x %item% (%material%) originally dropped by %dropper%"
   creative-lore-trigger: "[%time%] [LORE-TRIGGER] %player% (%creative_action%) %amount%x %item% (%material%) matched lore '%matched_lore%' from pattern '%lore_pattern%' related='%other_player%'"
@@ -39,12 +50,12 @@ logging:
 
 # Discord webhook messages
 discord:
-  gamemode-change: "**%player%** changed gamemode from **%oldmode%** to **%newmode%**"
+  vanish-change: "**%player%** %state% %cause% (%plugin%)"
   console-command: "**Console** ran `/%command%`"
-  player-command: "**%player%** ran `%command%`"
-  permission-command: "**%player%** (permission match) ran `%command%`"
-  creative-inventory: "**%player%** took **%amount%x %item%** from creative inventory"
-  creative-inventory-detailed: "**%player%** took **%amount%x %item%** (%material%) from creative inventory"
+  player-command: "**%player%** ran `%command%` (via %plugin%)"
+  permission-command: "**%player%** (permission match) ran `%command%` (via %plugin%)"
+  creative-inventory: "**%player%** %action% **%amount%x %item%** (creative)"
+  creative-inventory-detailed: "**%player%** %action% **%amount%x %item%** (%material%) (creative)"
   creative-item-drop: "**%player%** dropped **%amount%x %item%** from creative mode"
   creative-item-pickup: "**%picker%** picked up **%amount%x %item%** (dropped by **%dropper%**)"
   update-available: "**AdminWatchdog update available** Current: %current% | Latest: %latest% | Download: %download%"

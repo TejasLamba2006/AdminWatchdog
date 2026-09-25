@@ -1,8 +1,9 @@
 name: AdminWatchdog
-version: "1.4.3"
+version: "1.4.5"
 main: com.github.tejaslamba2006.adminwatchdog.AdminWatchdog
 api-version: "1.21"
 folia-supported: true
+softdepend: [SuperVanish, PremiumVanish, Essentials]
 
 commands:
   adminwatchdog:

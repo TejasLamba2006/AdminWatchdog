@@ -29,6 +29,7 @@ public final class AdminWatchdog extends JavaPlugin {
             auditLogStorage = new AuditLogStorage(this);
 
             getServer().getPluginManager().registerEvents(new CommandListener(this), this);
+            registerVanishListener();
 
             Commands commandHandler = new Commands(this);
             if (this.getCommand(COMMAND_NAME) != null) {
@@ -52,6 +53,40 @@ public final class AdminWatchdog extends JavaPlugin {
             getLogger().severe("Failed to enable plugin: " + e.getMessage());
             e.printStackTrace();
             getServer().getPluginManager().disablePlugin(this);
+        }
+    }
+
+    /**
+     * Registers vanish integrations only when the providing plugin is installed.
+     * Class-level checks (Class.forName) prevent NoClassDefFoundError on servers
+     * without SuperVanish/Essentials — the nested handler classes only load when
+     * their plugin is present.
+     */
+    private void registerVanishListener() {
+        org.bukkit.plugin.Plugin superVanish = getServer().getPluginManager().getPlugin("SuperVanish");
+        boolean premiumVanish = getServer().getPluginManager().getPlugin("PremiumVanish") != null;
+        if (superVanish != null || premiumVanish) {
+            try {
+                Class.forName("de.myzelyam.api.vanish.PlayerVanishStateChangeEvent");
+                getServer().getPluginManager()
+                        .registerEvents(new VanishListener.SuperVanishHandler(new VanishListener(this)), this);
+                getLogger().info("SuperVanish/PremiumVanish detected - vanish logging enabled.");
+            } catch (ClassNotFoundException e) {
+                getLogger().warning(
+                        "SuperVanish/PremiumVanish found but its API is unavailable; vanish logging for it is disabled.");
+            }
+        }
+
+        if (getServer().getPluginManager().getPlugin("Essentials") != null) {
+            try {
+                Class.forName("net.ess3.api.events.VanishStatusChangeEvent");
+                getServer().getPluginManager()
+                        .registerEvents(new VanishListener.EssentialsHandler(new VanishListener(this)), this);
+                getLogger().info("Essentials detected - vanish logging enabled.");
+            } catch (ClassNotFoundException e) {
+                getLogger().warning(
+                        "Essentials found but its API is unavailable; vanish logging for it is disabled.");
+            }
         }
     }
 
@@ -83,7 +118,6 @@ public final class AdminWatchdog extends JavaPlugin {
             if (auditLogStorage != null) {
                 auditLogStorage.shutdown();
             }
-            MinecraftApiHelper.shutdown();
             if (configManager != null) {
                 getLogger().info(configManager.getMessage("plugin.disabled"));
             }

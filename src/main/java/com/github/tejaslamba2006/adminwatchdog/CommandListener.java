@@ -29,9 +29,10 @@ import java.util.concurrent.TimeUnit;
 
 public class CommandListener implements Listener {
 
-    private static final String TIME_PLACEHOLDER = "%time%";
-    private static final String PLAYER_PLACEHOLDER = "%player%";
-    private static final String COMMAND_PLACEHOLDER = "%command%";
+    private static final String TIME_PLACEHOLDER = ConfigManager.TIME_PLACEHOLDER;
+    private static final String PLAYER_PLACEHOLDER = ConfigManager.PLAYER_PLACEHOLDER;
+    private static final String COMMAND_PLACEHOLDER = ConfigManager.COMMAND_PLACEHOLDER;
+    private static final String PLUGIN_PLACEHOLDER = "%plugin%";
 
     private final File logFile;
     private final AdminWatchdog plugin;
@@ -62,13 +63,17 @@ public class CommandListener implements Listener {
     }
 
     private void startDropCleanupTask() {
-        plugin.getServer().getScheduler().runTaskTimerAsynchronously(plugin, () -> {
-            long now = System.currentTimeMillis();
-            int trackingDuration = plugin.getConfigManager().getCreativeItemDropTrackingDuration();
-            long expiryTime = TimeUnit.SECONDS.toMillis(trackingDuration);
-
-            trackedCreativeDrops.entrySet().removeIf(entry -> (now - entry.getValue().dropTime()) > expiryTime);
-        }, 20L * 60, 20L * 60);
+        // ponytail: legacy Bukkit scheduler replaced with Folia async scheduler;
+        // 20L * 60 ticks = 60_000 ms, matching the prior interval
+        plugin.getServer().getAsyncScheduler().runAtFixedRate(
+                plugin,
+                task -> {
+                    long now = System.currentTimeMillis();
+                    int trackingDuration = plugin.getConfigManager().getCreativeItemDropTrackingDuration();
+                    long expiryTime = TimeUnit.SECONDS.toMillis(trackingDuration);
+                    trackedCreativeDrops.entrySet().removeIf(entry -> (now - entry.getValue().dropTime()) > expiryTime);
+                },
+                60_000L, 60_000L, TimeUnit.MILLISECONDS);
     }
 
     @EventHandler
@@ -176,12 +181,46 @@ public class CommandListener implements Listener {
             return;
         }
 
-        MonitoringResult result = shouldMonitorPlayer(player);
+        MonitoringResult result = shouldMonitorPlayer(player, command);
         if (!result.shouldLog) {
             return;
         }
 
-        logPlayerCommand(player.getName(), command, result.prefix, result.hasSpecialPermission);
+        logPlayerCommand(player.getName(), command, getOwningPluginName(command), result.prefix,
+                result.hasSpecialPermission);
+    }
+
+    /**
+     * Resolves the plugin that owns a command (e.g. "/lp" -> "LuckPerms") via the
+     * command map, so aliases and "plugin:command" syntax resolve to the same owner.
+     * WorldEdit-style commands (e.g. "//pos1") are registered with the "//" as part
+     * of the name, so it is kept intact for the lookup. Returns "" when the owner
+     * can't be determined.
+     */
+    private String getOwningPluginName(String command) {
+        String clean = command.startsWith("//") ? command.substring(2) : command.substring(command.indexOf('/') + 1);
+        int space = clean.indexOf(' ');
+        String label = (space == -1 ? clean : clean.substring(0, space)).toLowerCase();
+
+        int colon = label.indexOf(':');
+        if (colon != -1) {
+            // explicit "plugin:command" — the plugin part is the owner
+            return capitalize(label.substring(0, colon));
+        }
+
+        try {
+            String lookup = command.startsWith("//") ? "//" + label : label;
+            org.bukkit.command.Command mapped = plugin.getServer().getCommandMap().getCommand(lookup);
+            if (mapped instanceof org.bukkit.command.PluginIdentifiableCommand identifiable) {
+                return identifiable.getPlugin().getName();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private String capitalize(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     private boolean shouldMonitorPlayerForCustomResponses(Player player) {
@@ -265,10 +304,26 @@ public class CommandListener implements Listener {
         }
     }
 
-    private MonitoringResult shouldMonitorPlayer(Player player) {
+    private MonitoringResult shouldMonitorPlayer(Player player, String command) {
         MonitoringResult result = new MonitoringResult();
 
         if (player.hasPermission("adminwatchdog.bypass.commands")) {
+            return result;
+        }
+
+        // WorldEdit-style "//" commands are always monitored
+        if (plugin.getConfigManager().isWorldEditMonitoringEnabled() && command.startsWith("//")) {
+            result.shouldLog = true;
+            result.prefix = plugin.getConfigManager().getPrefix("permission");
+            return result;
+        }
+
+        // Commands owned by a monitored plugin are always monitored
+        String pluginName = getOwningPluginName(command);
+        if (!pluginName.isEmpty() && plugin.getConfigManager().getMonitoredPlugins().stream()
+                .anyMatch(name -> name.equalsIgnoreCase(pluginName))) {
+            result.shouldLog = true;
+            result.prefix = plugin.getConfigManager().getPrefix("permission");
             return result;
         }
 
@@ -297,15 +352,17 @@ public class CommandListener implements Listener {
         return monitoredPerms.stream().anyMatch(player::hasPermission);
     }
 
-    private void logPlayerCommand(String playerName, String command, String prefix, boolean hasSpecialPermission) {
+    private void logPlayerCommand(String playerName, String command, String pluginName, String prefix,
+            boolean hasSpecialPermission) {
         String time = plugin.getConfigManager().getFormattedTime();
         String logEntry = plugin.getConfigManager().getMessage("logging.player-command",
                 TIME_PLACEHOLDER, time,
                 "%prefix%", prefix,
                 PLAYER_PLACEHOLDER, playerName,
-                COMMAND_PLACEHOLDER, command);
+                COMMAND_PLACEHOLDER, command,
+                PLUGIN_PLACEHOLDER, pluginName);
 
-        plugin.getDiscordManager().sendPlayerCommand(playerName, command, hasSpecialPermission);
+        plugin.getDiscordManager().sendPlayerCommand(playerName, command, pluginName, hasSpecialPermission);
 
         if (plugin.getConfigManager().isFileLoggingEnabled()) {
             writeToLogFile(logEntry);
@@ -340,7 +397,7 @@ public class CommandListener implements Listener {
             return;
         }
 
-        logCreativeInventoryAction(player, item);
+        logCreativeInventoryAction(player, item, event);
     }
 
     private boolean shouldMonitorCreativeInventory(Player player) {
@@ -371,7 +428,7 @@ public class CommandListener implements Listener {
         return false;
     }
 
-    private void logCreativeInventoryAction(Player player, ItemStack item) {
+    private void logCreativeInventoryAction(Player player, ItemStack item, InventoryCreativeEvent event) {
         String playerName = player.getName();
         String itemName = getItemDisplayName(item);
         String materialName = item.getType().name();
@@ -388,6 +445,7 @@ public class CommandListener implements Listener {
         }
 
         String time = plugin.getConfigManager().getFormattedTime();
+        String action = inferCreativeAction(event);
         String messageKey = plugin.getConfigManager().isCreativeInventoryDetailedLogging()
                 ? "logging.creative-inventory-detailed"
                 : "logging.creative-inventory";
@@ -398,9 +456,10 @@ public class CommandListener implements Listener {
                 PLAYER_PLACEHOLDER, playerName,
                 "%amount%", String.valueOf(amount),
                 "%item%", itemName,
-                "%material%", materialName);
+                "%material%", materialName,
+                "%action%", action);
 
-        plugin.getDiscordManager().sendCreativeInventoryAction(playerName, item);
+        plugin.getDiscordManager().sendCreativeInventoryAction(playerName, item, action);
 
         if (plugin.getConfigManager().isFileLoggingEnabled()) {
             writeToLogFile(logEntry);
@@ -409,10 +468,29 @@ public class CommandListener implements Listener {
     }
 
     private String getItemDisplayName(ItemStack item) {
-        if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
-            return item.getItemMeta().displayName().toString();
+        return MinecraftApiHelper.getItemDisplayName(item);
+    }
+
+    /**
+     * Best-effort action label for a creative inventory click. Bukkit hardcodes
+     * ClickType.CREATIVE + PLACE_ALL into InventoryCreativeEvent, so the real
+     * action isn't exposed — but the clicked slot's type is:
+     * CREATIVE tab = item picked from the creative menu, player-inventory slot =
+     * item placed into inventory, OUTSIDE = item dropped. Not perfect (e.g. a
+     * shift-click can blur the line), hence "best-effort".
+     */
+    private String inferCreativeAction(InventoryCreativeEvent event) {
+        if (event.getSlotType() == org.bukkit.event.inventory.InventoryType.SlotType.OUTSIDE) {
+            return plugin.getConfigManager().getMessage("creative-action.drop");
         }
-        return item.getType().name().toLowerCase().replace('_', ' ');
+        // In the CREATIVE view, slots 0-44 are the player's inventory; the creative
+        // item palette lives at raw slot >= 45 (SlotType has no CREATIVE value).
+        if (event.getView().getType() == org.bukkit.event.inventory.InventoryType.CREATIVE
+                && event.getSlot() >= 45) {
+            return plugin.getConfigManager().getMessage("creative-action.take");
+        }
+        return plugin.getConfigManager().getMessage("creative-action.place");
+        // ponytail: slot heuristic; per-action tracking via packet listeners if ever needed
     }
 
     private void writeToLogFile(String logEntry) {

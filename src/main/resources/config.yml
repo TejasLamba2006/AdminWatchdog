@@ -92,6 +92,10 @@ monitoring:
   # Monitor gamemode changes
   gamemode-changes: true
 
+  # Monitor vanish state changes (SuperVanish/PremiumVanish/Essentials).
+  # Reports the actual on/off state, not just the command being run.
+  vanish-changes: true
+
   # Monitor creative inventory actions
   creative-inventory:
     enabled: true
@@ -115,6 +119,18 @@ monitoring:
 
   # Monitor all commands (not just ops/permission holders)
   all-commands: false
+
+  # Always monitor WorldEdit-style commands (any command starting with //)
+  # regardless of who runs them. Respects bypass permissions and the blacklist.
+  worldedit-commands: true
+
+  # Monitor every command owned by these plugins (matched by owning plugin's
+  # name, so aliases like /lp, /luckperms, /perm:lp are all covered).
+  # Leave empty to disable.
+  by-plugin: []
+  # by-plugin:
+  #   - "Essentials"
+  #   - "WorldEdit"
 
   # Command blacklist - these commands will never be logged
   # Separate lists for player and console commands
@@ -171,9 +187,6 @@ update-checker:
 
 # General settings
 general:
-  # Check for updates on startup
-  check-updates: true
-
   # Debug mode (more verbose logging)
   debug: false
 

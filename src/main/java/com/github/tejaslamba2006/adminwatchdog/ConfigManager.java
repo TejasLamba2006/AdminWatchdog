@@ -12,12 +12,19 @@ import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.AbstractMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 public class ConfigManager {
+
+    // Single home for the %placeholder% names used across logging/Discord/commands
+    public static final String TIME_PLACEHOLDER = "%time%";
+    public static final String PLAYER_PLACEHOLDER = "%player%";
+    public static final String COMMAND_PLACEHOLDER = "%command%";
+    public static final String SENDER_PLACEHOLDER = "%sender%";
 
     private static final int CURRENT_CONFIG_VERSION = 2;
     private static final String CONFIG_VERSION_KEY = "config-version";
@@ -39,6 +46,20 @@ public class ConfigManager {
             plugin.saveResource("messages.yml", false);
         }
         messagesConfig = YamlConfiguration.loadConfiguration(messagesFile);
+
+        // Merge new keys from the shipped messages.yml so plugin updates
+        // (e.g. the %plugin% placeholder) reach existing installs.
+        InputStream defaultsStream = plugin.getResource("messages.yml");
+        if (defaultsStream != null) {
+            messagesConfig.setDefaults(YamlConfiguration.loadConfiguration(
+                    new java.io.InputStreamReader(defaultsStream, java.nio.charset.StandardCharsets.UTF_8)));
+            messagesConfig.options().copyDefaults(true);
+            try {
+                messagesConfig.save(messagesFile);
+            } catch (IOException e) {
+                plugin.getLogger().warning("Could not merge messages.yml defaults: " + e.getMessage());
+            }
+        }
     }
 
     private void updateConfigIfNeeded() {
@@ -139,8 +160,11 @@ public class ConfigManager {
     }
 
     public String getFormattedTime() {
-        String pattern = plugin.getConfig().getString("general.time-format", "yyyy-MM-dd HH:mm:ss");
-        return LocalDateTime.now().format(DateTimeFormatter.ofPattern(pattern));
+        return LocalDateTime.now().format(DateTimeFormatter.ofPattern(getTimeFormat()));
+    }
+
+    public String getTimeFormat() {
+        return plugin.getConfig().getString("general.time-format", "yyyy-MM-dd HH:mm:ss");
     }
 
     public boolean isOpsMonitoringEnabled() {
@@ -161,6 +185,10 @@ public class ConfigManager {
 
     public boolean isGamemodeMonitoringEnabled() {
         return plugin.getConfig().getBoolean("monitoring.gamemode-changes", true);
+    }
+
+    public boolean isVanishMonitoringEnabled() {
+        return plugin.getConfig().getBoolean("monitoring.vanish-changes", true);
     }
 
     public boolean isCreativeInventoryMonitoringEnabled() {
@@ -195,6 +223,14 @@ public class ConfigManager {
         return plugin.getConfig().getBoolean("monitoring.all-commands", false);
     }
 
+    public boolean isWorldEditMonitoringEnabled() {
+        return plugin.getConfig().getBoolean("monitoring.worldedit-commands", true);
+    }
+
+    public List<String> getMonitoredPlugins() {
+        return plugin.getConfig().getStringList("monitoring.by-plugin");
+    }
+
     public boolean isCommandBlacklisted(String command, boolean isConsole) {
         if (!plugin.getConfig().getBoolean("monitoring.command-blacklist.enabled", true)) {
             return false;
@@ -205,10 +241,51 @@ public class ConfigManager {
 
         // Fallback to old format if new format not found
         if (blacklist.isEmpty()) {
-            blacklist = plugin.getConfig().getStringList("monitoring.command-blacklist.commands");
+            List<String> legacy = plugin.getConfig().getStringList("monitoring.command-blacklist.commands");
+            return getCommandVariants(command).stream()
+                    .anyMatch(variant -> legacy.stream()
+                            .anyMatch(cmd -> variant.toLowerCase().startsWith("/" + cmd.toLowerCase())));
         }
 
-        return blacklist.stream().anyMatch(cmd -> command.toLowerCase().startsWith("/" + cmd.toLowerCase()));
+        return getCommandVariants(command).stream()
+                .anyMatch(variant -> blacklist.stream()
+                        .anyMatch(cmd -> variant.toLowerCase().startsWith("/" + cmd.toLowerCase())));
+    }
+
+    /**
+     * Returns candidate command strings to match against: the command as typed,
+     * plus a variant whose first word (the label) is replaced by the command's
+     * canonical registered name. This lets config entries (custom responses,
+     * blacklist) match every alias of a command — e.g. a "lp" pattern also
+     * matches "/luckperms user Steve", and vice versa. WorldEdit-style "//"
+     * commands are already fully handled by monitoring and need no expansion.
+     */
+    public List<String> getCommandVariants(String command) {
+        List<String> variants = new ArrayList<>();
+        variants.add(command);
+
+        if (command.startsWith("//")) {
+            return variants;
+        }
+
+        String clean = command.replaceFirst("^/+", "");
+        int space = clean.indexOf(' ');
+        String label = (space == -1 ? clean : clean.substring(0, space));
+        String rest = space == -1 ? "" : clean.substring(space);
+
+        try {
+            org.bukkit.command.Command mapped = plugin.getServer().getCommandMap()
+                    .getCommand(label.toLowerCase());
+            if (mapped != null) {
+                String primary = mapped.getName().toLowerCase();
+                if (!primary.equals(label.toLowerCase())) {
+                    String prefix = command.startsWith("/") ? "/" : "";
+                    variants.add(prefix + primary + rest);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return variants;
     }
 
     public boolean isDiscordEnabled() {
@@ -245,10 +322,6 @@ public class ConfigManager {
 
     public String getEmbedColor() {
         return plugin.getConfig().getString("discord.embeds.color", "#00d4aa");
-    }
-
-    public boolean isIncludeDescription() {
-        return plugin.getConfig().getBoolean("discord.embeds.include-description", true);
     }
 
     public boolean isIncludeTechnicalDetails() {
@@ -295,33 +368,8 @@ public class ConfigManager {
         return plugin.getConfig().getBoolean("update-checker.enabled", true);
     }
 
-    public String getUpdateCheckerRepo() {
-        return "tejaslamba2006/AdminWatchdog";
-    }
-
-    public int getUpdateCheckInterval() {
-        return 60;
-    }
-
     public boolean isUpdateNotificationDiscordEnabled() {
         return plugin.getConfig().getBoolean("update-checker.discord-notifications", true);
-    }
-
-    public void saveMessages() {
-        try {
-            messagesConfig.save(messagesFile);
-        } catch (IOException e) {
-            plugin.getLogger().severe("Could not save messages.yml: " + e.getMessage());
-        }
-    }
-
-    public boolean hasCustomCommandResponse(String command, boolean isConsole) {
-        return findMatchingCustomResponse(command, isConsole) != null;
-    }
-
-    public String getCustomCommandResponse(String command, boolean isConsole) {
-        Map.Entry<String, String> match = findMatchingCustomResponse(command, isConsole);
-        return match != null ? match.getValue() : "";
     }
 
     /**
@@ -369,7 +417,8 @@ public class ConfigManager {
                 })
                 .toList();
 
-        if (plugin.getConfig().getBoolean("general.debug", false)) {
+        boolean debug = isDebugEnabled();
+        if (debug) {
             plugin.getLogger()
                     .info("Matching " + (isConsole ? "console" : "player") + " command: '" + cleanCommand + "'");
             plugin.getLogger().info("Pattern order: " + keys);
@@ -378,35 +427,21 @@ public class ConfigManager {
         for (String key : keys) {
             String pattern = key.toLowerCase();
 
-            if (isAdvancedPattern(pattern)) {
-                boolean matches = matchesAdvancedPattern(cleanCommand, pattern);
-                if (plugin.getConfig().getBoolean("general.debug", false)) {
-                    plugin.getLogger().info("Testing advanced pattern '" + pattern + "': " + matches);
-                }
-                if (matches) {
-                    String response = section.getString(key, "");
-                    if (!response.isEmpty()) {
-                        if (plugin.getConfig().getBoolean("general.debug", false)) {
-                            plugin.getLogger().info("Matched pattern: " + pattern);
-                        }
-                        return new AbstractMap.SimpleEntry<>(key, response);
-                    }
-                }
+            boolean matches = getCommandVariants(cleanCommand).stream().anyMatch(variant -> isAdvancedPattern(pattern)
+                    ? matchesAdvancedPattern(variant, pattern)
+                    : variant.equals(pattern) || variant.startsWith(pattern + " "));
+
+            if (debug) {
+                plugin.getLogger().info("Testing pattern '" + pattern + "': " + matches);
             }
 
-            else {
-                boolean matches = cleanCommand.equals(pattern) || cleanCommand.startsWith(pattern + " ");
-                if (plugin.getConfig().getBoolean("general.debug", false)) {
-                    plugin.getLogger().info("Testing simple pattern '" + pattern + "': " + matches);
-                }
-                if (matches) {
-                    String response = section.getString(key, "");
-                    if (!response.isEmpty()) {
-                        if (plugin.getConfig().getBoolean("general.debug", false)) {
-                            plugin.getLogger().info("Matched pattern: " + pattern);
-                        }
-                        return new AbstractMap.SimpleEntry<>(key, response);
+            if (matches) {
+                String response = section.getString(key, "");
+                if (!response.isEmpty()) {
+                    if (debug) {
+                        plugin.getLogger().info("Matched pattern: " + pattern);
                     }
+                    return new AbstractMap.SimpleEntry<>(key, response);
                 }
             }
         }
@@ -414,7 +449,7 @@ public class ConfigManager {
         return null;
     }
 
-    public boolean isAdvancedPattern(String pattern) {
+    private boolean isAdvancedPattern(String pattern) {
         return pattern.contains("*") || pattern.contains(">") || pattern.contains("<") || pattern.contains("==");
     }
 

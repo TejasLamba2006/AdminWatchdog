@@ -21,22 +21,20 @@ import java.util.stream.Collectors;
 
 public final class DiscordManager {
 
-    private static final String TIME_PLACEHOLDER = "%time%";
-    private static final String PLAYER_PLACEHOLDER = "%player%";
-    private static final String COMMAND_PLACEHOLDER = "%command%";
-    private static final String SENDER_PLACEHOLDER = "%sender%";
+    private static final String TIME_PLACEHOLDER = ConfigManager.TIME_PLACEHOLDER;
+    private static final String PLAYER_PLACEHOLDER = ConfigManager.PLAYER_PLACEHOLDER;
+    private static final String COMMAND_PLACEHOLDER = ConfigManager.COMMAND_PLACEHOLDER;
+    private static final String SENDER_PLACEHOLDER = ConfigManager.SENDER_PLACEHOLDER;
     private static final int MAX_MESSAGE_LENGTH = 1000;
     private static final int MAX_LORE_LENGTH = 200;
 
     private final AdminWatchdog plugin;
-    private final MinecraftApiHelper apiHelper;
     private final ConcurrentLinkedQueue<String> batchedMessages = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean flushingBatch = new AtomicBoolean(false);
     private ScheduledTask batchFlushTask;
 
     public DiscordManager(AdminWatchdog plugin) {
         this.plugin = plugin;
-        this.apiHelper = new MinecraftApiHelper();
         startBatchingTaskIfEnabled();
     }
 
@@ -146,6 +144,17 @@ public final class DiscordManager {
         }
     }
 
+    public void sendVanishChange(String playerName, String state, String cause, String providerName) {
+        String time = plugin.getConfigManager().getFormattedTime();
+        String message = plugin.getConfigManager().getMessage("discord.vanish-change",
+                PLAYER_PLACEHOLDER, playerName,
+                "%state%", state,
+                "%cause%", cause == null ? "" : cause,
+                "%plugin%", providerName,
+                TIME_PLACEHOLDER, time);
+        sendToDiscord(message);
+    }
+
     public void sendGamemodeChange(String playerName, String oldMode, String newMode) {
         String time = plugin.getConfigManager().getFormattedTime();
         String message = plugin.getConfigManager().getMessage("discord.gamemode-change",
@@ -165,33 +174,34 @@ public final class DiscordManager {
         sendToDiscord(message);
     }
 
-    public void sendPlayerCommand(String playerName, String command, boolean hasPermission) {
+    public void sendPlayerCommand(String playerName, String command, String pluginName, boolean hasPermission) {
         String time = plugin.getConfigManager().getFormattedTime();
         String messageKey = hasPermission ? "discord.permission-command" : "discord.player-command";
         String message = plugin.getConfigManager().getMessage(messageKey,
                 PLAYER_PLACEHOLDER, playerName,
                 COMMAND_PLACEHOLDER, command,
+                "%plugin%", pluginName.isEmpty() ? "unknown" : pluginName,
                 TIME_PLACEHOLDER, time);
 
         sendToDiscord(message);
     }
 
-    public void sendCreativeInventoryAction(String playerName, ItemStack item) {
+    public void sendCreativeInventoryAction(String playerName, ItemStack item, String action) {
         if (!plugin.getConfigManager().isDiscordEnabled()) {
             return;
         }
 
         if (plugin.getConfigManager().isDiscordEmbedsEnabled()
                 && plugin.getConfigManager().isCreativeInventoryEmbedsEnabled()) {
-            sendEmbed(item, "🎨 Creative Inventory Action", null,
+            sendEmbed(item, action + " Creative Item", null,
                     List.of(Map.entry("Player", playerName)),
-                    () -> sendCreativeInventorySimple(playerName, item));
+                    () -> sendCreativeInventorySimple(playerName, item, action));
         } else {
-            sendCreativeInventorySimple(playerName, item);
+            sendCreativeInventorySimple(playerName, item, action);
         }
     }
 
-    private void sendCreativeInventorySimple(String playerName, ItemStack item) {
+    private void sendCreativeInventorySimple(String playerName, ItemStack item, String action) {
         String time = plugin.getConfigManager().getFormattedTime();
         String itemName = getItemDisplayName(item);
         String materialName = item.getType().name();
@@ -206,6 +216,7 @@ public final class DiscordManager {
                 "%amount%", String.valueOf(amount),
                 "%item%", itemName,
                 "%material%", materialName,
+                "%action%", action,
                 TIME_PLACEHOLDER, time);
         sendToDiscord(message);
     }
@@ -272,26 +283,20 @@ public final class DiscordManager {
      * placed before the common Item/Amount[/Material] fields; falls back to a plain-text
      * message via {@code fallback} if fetching item data or sending fails.
      */
+    // ponytail: item data is pure now — embeds build synchronously, no async chain left
     private void sendEmbed(ItemStack item, String title, Integer colorOverride,
             List<Map.Entry<String, String>> leadingFields, Runnable fallback) {
-        ItemStack snapshot = item.clone();
-        apiHelper.getItemData(snapshot).thenAcceptAsync(itemData -> {
-            try {
-                String embedJson = buildEmbedJson(title, colorOverride, snapshot, itemData, leadingFields);
-                postToWebhook(embedJson);
-            } catch (Exception e) {
-                if (plugin.getConfigManager().isFallbackToSimple()) {
-                    fallback.run();
-                } else if (plugin.getConfigManager().isDebugEnabled()) {
-                    plugin.getLogger().warning("Failed to send embed: " + e.getMessage());
-                }
-            }
-        }).exceptionally(ex -> {
+        try {
+            String embedJson = buildEmbedJson(title, colorOverride, item, MinecraftApiHelper.getItemData(item),
+                    leadingFields);
+            postToWebhook(embedJson);
+        } catch (Exception e) {
             if (plugin.getConfigManager().isFallbackToSimple()) {
                 fallback.run();
+            } else if (plugin.getConfigManager().isDebugEnabled()) {
+                plugin.getLogger().warning("Failed to send embed: " + e.getMessage());
             }
-            return null;
-        });
+        }
     }
 
     private String buildEmbedJson(String title, Integer colorOverride, ItemStack item,
@@ -420,15 +425,7 @@ public final class DiscordManager {
     }
 
     private String getItemDisplayName(ItemStack item) {
-        if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
-            try {
-                return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-                        .serialize(item.getItemMeta().displayName()).trim();
-            } catch (Exception e) {
-
-            }
-        }
-        return item.getType().name().toLowerCase().replace('_', ' ');
+        return MinecraftApiHelper.getItemDisplayName(item);
     }
 
     private String getEnchantmentsString(ItemStack item) {
@@ -459,17 +456,7 @@ public final class DiscordManager {
     }
 
     private String getCustomItemName(ItemStack item) {
-        try {
-            if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
-                return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-                        .serialize(item.getItemMeta().displayName()).trim();
-            }
-        } catch (Exception e) {
-            if (plugin.getConfigManager().isDebugEnabled()) {
-                plugin.getLogger().warning("Error getting custom name: " + e.getMessage());
-            }
-        }
-        return "";
+        return MinecraftApiHelper.getCustomName(item);
     }
 
     private List<String> getItemLore(ItemStack item) {

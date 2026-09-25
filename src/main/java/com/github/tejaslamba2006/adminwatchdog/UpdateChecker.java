@@ -210,7 +210,7 @@ public final class UpdateChecker {
      * Notify online admins about the update
      */
     private void notifyAdministrators() {
-        if (!updateAvailable)
+        if (!isUpdateAvailable())
             return;
 
         String message = plugin.getConfigManager().getMessage("update.notification",
@@ -244,18 +244,10 @@ public final class UpdateChecker {
     }
 
     /**
-     * Get update status
+     * Get update status (internal state; used only within this class)
      */
-    public boolean isUpdateAvailable() {
+    private boolean isUpdateAvailable() {
         return updateAvailable;
-    }
-
-    public String getLatestVersion() {
-        return latestVersion;
-    }
-
-    public String getDownloadUrl() {
-        return downloadUrl;
     }
 
     /**

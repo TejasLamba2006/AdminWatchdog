@@ -110,21 +110,26 @@ public final class AuditLogStorage {
     }
 
     private void startRetentionTask() {
-        plugin.getServer().getAsyncScheduler().runAtFixedRate(plugin, task -> {
-            int retentionDays = plugin.getConfigManager().getDatabaseRetentionDays();
-            if (retentionDays <= 0 || connection == null) {
-                return;
-            }
-            long cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(retentionDays);
-            try (PreparedStatement statement = connection.prepareStatement("DELETE FROM audit_log WHERE ts < ?")) {
-                statement.setLong(1, cutoff);
-                statement.executeUpdate();
-            } catch (SQLException e) {
-                if (plugin.getConfigManager().isDebugEnabled()) {
-                    plugin.getLogger().warning("Failed to clean up old audit log entries: " + e.getMessage());
-                }
-            }
-        }, 1, 24, TimeUnit.HOURS);
+        // Async scheduler only triggers; the DELETE itself goes through the single DB executor
+        // so it never blocks a tick thread or races other writes.
+        plugin.getServer().getAsyncScheduler().runAtFixedRate(
+                plugin,
+                task -> executor.execute(() -> {
+                    int retentionDays = plugin.getConfigManager().getDatabaseRetentionDays();
+                    if (retentionDays <= 0 || connection == null) {
+                        return;
+                    }
+                    long cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(retentionDays);
+                    try (PreparedStatement statement = connection.prepareStatement("DELETE FROM audit_log WHERE ts < ?")) {
+                        statement.setLong(1, cutoff);
+                        statement.executeUpdate();
+                    } catch (SQLException e) {
+                        if (plugin.getConfigManager().isDebugEnabled()) {
+                            plugin.getLogger().warning("Failed to clean up old audit log entries: " + e.getMessage());
+                        }
+                    }
+                }),
+                1L, 24L, TimeUnit.HOURS);
     }
 
     public void shutdown() {

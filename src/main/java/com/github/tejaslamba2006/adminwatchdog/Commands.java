@@ -126,7 +126,7 @@ public final class Commands implements TabExecutor {
                             "history.header", "%player%", targetPlayer, "%count%", String.valueOf(entries.size())));
 
                     DateTimeFormatter timeFormat = DateTimeFormatter
-                            .ofPattern(plugin.getConfig().getString("general.time-format", "yyyy-MM-dd HH:mm:ss"))
+                            .ofPattern(plugin.getConfigManager().getTimeFormat())
                             .withZone(ZoneId.systemDefault());
 
                     for (var entry : entries) {
@@ -150,7 +150,7 @@ public final class Commands implements TabExecutor {
         return false;
     }
 
-    private static final String TIME_PLACEHOLDER = "%time%";
+    private static final String TIME_PLACEHOLDER = ConfigManager.TIME_PLACEHOLDER;
 
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,

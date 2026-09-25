@@ -2,6 +2,59 @@
 
 All notable changes to AdminWatchdog will be documented in this file.
 
+## [1.4.5] - 2026-09-25
+
+### Fixed
+
+- **Folia startup failure** - `CommandListener` creative-drop cleanup task used the legacy `BukkitScheduler` (`runTaskTimerAsynchronously`), which throws `UnsupportedOperationException` on Folia and aborted `onEnable`. Now uses `getAsyncScheduler().runAtFixedRate`.
+- **Audit log retention task** - Retention `DELETE` now runs on the single DB executor thread (triggered by the async scheduler) instead of on a tick thread, so it neither blocks the server nor races other SQLite writes.
+- **Reported plugin version** - `plugin.yml` version was stuck at 1.4.3; now kept in sync with `pom.xml`.
+
+## [1.4.4] - 2026-09-12
+
+### Added
+
+- **Vanish state monitoring** - Track when players go hidden/visible via SuperVanish/PremiumVanish or EssentialsX vanish integrations. The `VanishListener` conditionally registers only when the providing plugin is installed, with `softdepend` declarations. Vanish state changes post to Discord with the actual on/off state (not just the command being run).
+- **Creative inventory action labels** - `creative-action: take/place/drop` added to `messages.yml`. Creative inventory Discord embeds and log lines now report whether an item was taken, placed, or dropped. Best-effort heuristic via `InventoryCreativeEvent` slot analysis.
+- **WorldEdit `//` command monitoring** - `monitoring.worldedit-commands: true` config option monitors any command starting with `//` regardless of who runs it, respecting bypass permissions and blacklist.
+- **By-plugin command monitoring** - `monitoring.by-plugin: []` config to monitor commands owned by specific plugins (matched by owning plugin name, so aliases like `/lp`, `/luckperms`, `/perm:lp` are all covered).
+- **`%plugin%` placeholder** - Added to all player-command and console-command messages, defaults to "unknown" when the owning plugin can't be resolved.
+- **`/adminwatchdog history` command** - Query the SQLite audit log via `/adminwatchdog history <player> [limit]` (1-50 entries). Single daemon thread serializes all DB access.
+
+### Changed
+
+- **Config auto-migration** - `ConfigManager` now merges new keys from shipped `messages.yml` into existing on-disk config on first load, so plugin updates reach existing installs (e.g. `%plugin%` placeholder).
+- **`findMatchingCustomResponse` pattern expansion** - Now uses `getCommandVariants()` to expand commands against the Paper command map, so config patterns like `lp` match `/luckperms user Steve` and vice versa. Blacklist also uses variant expansion.
+- **Discord embed builder simplified** - Removed async `apiHelper` chain; embeds build synchronously from `MinecraftApiHelper.getItemData(item)` for all creative inventory actions.
+- **Vanish event handlers** - Two nested listeners (`SuperVanishHandler`, `EssentialsHandler`) only load when their respective API classes are found via `Class.forName()`, preventing `NoClassDefFoundError` on servers without the plugin.
+- **`sendCreativeInventoryAction` signature** - Now accepts `String action` parameter ("took"/"placed"/"dropped") passed from `inferCreativeAction()`.
+- **`sendPlayerCommand` signature** - Now passes `pluginName` to Discord. `%plugin%` placeholder in messages resolves to the owning plugin name or "unknown".
+- **`getOwningPluginName()`** - Resolves command ownership via `Server#getCommandMap()` + `PluginIdentifiableCommand.getPlugin()`, with explicit `plugin:command` syntax support.
+- **`MinecraftApiHelper.getCustomName()`** - Simplified to delegate to `MinecraftApiHelper.getItemDisplayName()`.
+- **`Commands.java`** - Updated to pass plugin name to `sendPlayerCommand`.
+- **`AdminWatchdog.java`** - `onDisable` no longer calls `MinecraftApiHelper.shutdown()` (no-op since it had no state).
+- **`plugin.yml`** - Added `softdepend: [SuperVanish, PremiumVanish, Essentials]`.
+
+### Fixed
+
+- **Essentials vanish event swap** - `EssentialsHandler` correctly uses `event.getController().getName()` (not `getAffected()`) per Essentials issue #2604, since `getController()` returns the player whose vanish status changed.
+- **Config version bump** - Updated to CURRENT_CONFIG_VERSION 2 with migration logic for new keys.
+
+### Under the hood
+
+- **Build system** - `pom.xml` updated with Jitpack + EssentialsX repositories, SuperVanish/EssentialsX provided deps.
+- **`VanishListener.java`** (new) - Core vanish logging class with SuperVanish and EssentialsX integration.
+- **`DiscordManager.sendVanishChange()`** (new) - Posts vanish state changes to Discord with player, state, cause, and provider plugin name.
+
+### Upgrade notes
+
+- New config keys: `monitoring.vanish-changes`, `monitoring.worldedit-commands`, `monitoring.by-plugin`, `logging.vanish-change`.
+- New messages.yml keys: `vanish.state-hidden`, `vanish.state-visible`, `creative-action.take`, `creative-action.place`, `creative-action.drop`.
+- New permission: `adminwatchdog.history` (defaults to op) for `/adminwatchdog history` command.
+- New `softdepend` declarations may cause plugin startup warnings on servers without SuperVanish/Essentials — these are benign and self-resolve.
+- The jar size increases slightly due to bundled sqlite-jdbc native library (same as 1.4.3).
+- Existing `config.yml` will auto-migrate on restart; existing `messages.yml` will have new keys merged by `ConfigManager`.
+
 ## [1.4.3] - 2026-07-09
 
 The last few versions focused on Discord. This one focuses on the question that comes right after a Discord alert fires: "okay, but what has this person actually been doing?" Right now the honest answer is "scroll through commands.log and squint." Not anymore.
