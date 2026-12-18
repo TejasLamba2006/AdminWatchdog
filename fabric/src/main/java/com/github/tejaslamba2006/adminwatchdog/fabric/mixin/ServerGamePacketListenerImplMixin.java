@@ -17,6 +17,10 @@ public abstract class ServerGamePacketListenerImplMixin {
 
     @Inject(method = "handleSetCreativeModeSlot", at = @At("HEAD"))
     private void adminwatchdog$onCreativeSlot(ServerboundSetCreativeModeSlotPacket packet, CallbackInfo ci) {
+        // The handler first runs on the network thread, re-queues itself and throws; only the server-thread run counts.
+        if (!this.player.level().getServer().isSameThread()) {
+            return;
+        }
         CommandMonitor.onCreativeSlot(this.player, packet.slotNum(), packet.itemStack());
     }
 }

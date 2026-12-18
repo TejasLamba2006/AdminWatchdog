@@ -6,7 +6,7 @@ import com.github.tejaslamba2006.adminwatchdog.fabric.service.DiscordManager;
 import com.github.tejaslamba2006.adminwatchdog.fabric.service.UpdateChecker;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.tree.CommandNode;
-import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -18,7 +18,7 @@ import net.minecraft.server.permissions.PermissionLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class AdminWatchdogMod implements DedicatedServerModInitializer {
+public class AdminWatchdogMod implements ModInitializer {
 
     public static final String MOD_ID = "adminwatchdog";
     public static final Logger LOGGER = LoggerFactory.getLogger("AdminWatchdog");
@@ -34,7 +34,7 @@ public class AdminWatchdogMod implements DedicatedServerModInitializer {
     private CommandMonitor commandMonitor;
 
     @Override
-    public void onInitializeServer() {
+    public void onInitialize() {
         instance = this;
         CommandRegistrationCallback.EVENT.register(
                 (dispatcher, registryAccess, environment) -> {

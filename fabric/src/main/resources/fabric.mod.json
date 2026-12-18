@@ -6,8 +6,8 @@
 	"description": "Monitors admin actions and reports them to a Discord webhook and an audit log.",
 	"authors": ["tejaslamba2006"],
 	"license": "Proprietary",
-	"environment": "server",
+	"environment": "${modEnv}",
 	"mixins": ["adminwatchdog.mixins.json"],
-	"entrypoints": { "server": ["com.github.tejaslamba2006.adminwatchdog.fabric.AdminWatchdogMod"] },
+	"entrypoints": { "main": ["com.github.tejaslamba2006.adminwatchdog.fabric.AdminWatchdogMod"] },
 	"depends": { "fabricloader": ">=0.20.1", "minecraft": "${mcDep}", "java": ">=25", "fabric-api": "*" }
 }
