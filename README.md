@@ -202,9 +202,9 @@ Aliases: `aw`, `awdog`
 
 ### Requirements
 
-- JDK 21+
+- JDK 25+ (required by Minecraft 26.x)
 - Maven 3.9+
-- Paper API 1.21+ (Paper/Folia compatible)
+- Paper API 26.2+ (Paper/Folia; tested on Paper 26.2, 26.3, 26.4.1 and Folia 26.2, 26.3)
 
 ### Build
 
@@ -213,6 +213,8 @@ git clone https://github.com/tejaslamba2006/AdminWatchdog.git
 cd AdminWatchdog
 mvn clean package
 # Output: target/AdminWatchdog.jar
+# Compile against another Paper build:
+mvn clean package -Dpaper.api.version=26.3.build.277-stable
 ```
 
 ### Dependencies
@@ -222,7 +224,7 @@ mvn clean package
   <dependency>
     <groupId>io.papermc.paper</groupId>
     <artifactId>paper-api</artifactId>
-    <version>1.21.11-R0.1-SNAPSHOT</version>
+    <version>26.2.build.135-stable</version>
     <scope>provided</scope>
   </dependency>
   <dependency>
