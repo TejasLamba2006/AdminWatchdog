@@ -1,0 +1,38 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+// Commands#performCommand changed shape in 26.4, so the CommandsMixin lives in a per-version source dir.
+def compat = minecraft_version.startsWith('26.3') ? 'mc26_3' : 'mc26_4'
+def mcDep = compat == 'mc26_3' ? '~26.3' : '~26.4'
+sourceSets.main.java.srcDir "src/${compat}/java"
+
+version = "${mod_version}+mc${minecraft_version}"
+base { archivesName = project.archives_base_name }
+
+repositories {}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Bundled via jar-in-jar. Gson and SLF4J ship with Minecraft.
+	implementation "org.yaml:snakeyaml:2.2"
+	include "org.yaml:snakeyaml:2.2"
+	implementation "org.xerial:sqlite-jdbc:3.46.1.3"
+	include "org.xerial:sqlite-jdbc:3.46.1.3"
+}
+
+processResources {
+	inputs.property "version", project.version
+	inputs.property "mcDep", mcDep
+	filesMatching("fabric.mod.json") { expand "version": project.version, "mcDep": mcDep }
+}
+
+tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}

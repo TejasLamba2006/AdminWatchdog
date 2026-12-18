@@ -1,0 +1,200 @@
+# AdminWatchdog configuration
+
+# Discord integration
+discord:
+  webhook-url: ""
+  enabled: true
+
+  # Batch plain-text webhook messages to avoid Discord HTTP 429 rate limits
+  batching:
+    enabled: true
+    interval-ms: 1000
+    max-messages: 10
+    max-combined-length: 1800
+
+  # Rich embed settings for creative inventory
+  embeds:
+    enabled: true
+    # Use rich embeds with item images and descriptions
+    creative-inventory: true
+    # Embed color (hex)
+    color: "#00d4aa"
+    # Include item description from API
+    include-description: true
+    # Include technical details (stack size, renewable, etc.)
+    include-technical-details: true
+    # Fallback to simple message if API fails
+    fallback-to-simple: true
+
+# Custom command responses
+# When specific commands are run, send custom messages to Discord
+# Separate filters for player and console commands
+# RESPECTS MONITORING PERMISSIONS - only triggers for monitored players
+custom-responses:
+  enabled: true
+  
+  # Suppress normal command logging when a custom response is triggered
+  # This prevents getting two notifications (one custom, one normal) for the same event
+  suppress-normal-logging: false
+
+  # Cap how many custom-response Discord messages a single player/console can trigger
+  # in the time window below. Prevents a spammed monitored command from flooding the webhook.
+  rate-limit:
+    enabled: true
+    max-triggers: 5
+    window-seconds: 60
+
+  # Player command responses
+  # Use %player%, %command%, %time% placeholders
+  player:
+    #
+    # BASIC EXAMPLES (matches base command):
+    # ban: "⚠️ **ADMIN ACTION** - %player% used ban command at %time%"
+    # kick: "⚠️ **ADMIN ACTION** - %player% used kick command at %time%"
+    # op: "🔐 **CRITICAL** - %player% used OP command! <@&ROLE_ID_HERE> at %time%"
+    # gamemode: "🎮 **GAMEMODE** - %player% changed gamemode at %time%"
+    #
+    # ADVANCED EXAMPLES (matches specific subcommands):
+    # "lp user": "⚠️ **LUCKPERMS** - %player% modified a user at %time%"
+    # "lp group": "⚠️ **LUCKPERMS** - %player% modified a group at %time%"
+    #
+    # WILDCARD & THRESHOLD EXAMPLES:
+    # * matches any single argument
+    # >=X, <=X, >X, <X, ==X matches numbers based on conditions
+    # "lp user * permission set *": "🔐 **CRITICAL** - %player% set permission with: %command% at %time%"
+    # "lp user * parent add *": "⚠️ **RANK CHANGE** - %player% added rank: %command% at %time%"
+    # "ban * *": "🔨 **BAN** - %player% banned someone: %command% at %time%"
+    # "give * * >=5": "⚠️ **LARGE SPAWN** - %player% gave 5+ items! %command% at %time%"
+
+  # Console command responses
+  # Use %sender%, %command%, %time% placeholders
+  console:
+    #
+    # EXAMPLES:
+    # "stop": "🛑 **SERVER SHUTDOWN** - Console is stopping the server at %time%! <@&ADMIN_ROLE_ID>"
+    # "reload": "🔄 **SERVER RELOAD** - %sender% reloaded server at %time%"
+    # "give * * 64": "📦 **ITEM SPAWN** - %sender% gave items via console: %command%"
+    #
+    # Available placeholders: %sender%, %command%, %time%
+    # Discord mentions: <@USER_ID>, <@&ROLE_ID>, @everyone
+
+# Monitoring settings
+monitoring:
+  # Monitor operators
+  ops: true
+
+  # Monitor players with specific permissions
+  permissions:
+    enabled: true
+    # Permission nodes to monitor (Fabric: must be valid identifiers; no wildcards)
+    list:
+      - "adminwatchdog.monitor"
+
+  # Monitor console commands
+  console: true
+
+  # Monitor gamemode changes
+  gamemode-changes: true
+
+  # Monitor creative inventory actions
+  creative-inventory:
+    enabled: true
+    # Only monitor ops taking items from creative
+    ops-only: false
+    # Only monitor players with specific permissions
+    permissions-only: false
+    # Log item details (name, amount, enchantments)
+    detailed-logging: true
+
+  # Monitor items dropped by creative mode players
+  # Tracks when admins drop items from creative and who picks them up
+  # Useful for catching item duping/spawning for other players
+  creative-item-drops:
+    enabled: false
+    # Track who picks up items dropped by creative mode players
+    track-pickup: true
+    # How long (in seconds) to track dropped items before forgetting them
+    # Default: 300 seconds (5 minutes)
+    tracking-duration: 300
+
+  # Monitor all commands (not just ops/permission holders)
+  all-commands: false
+
+  # Always monitor WorldEdit-style commands (any command starting with //)
+  # regardless of who runs them. Respects bypass permissions and the blacklist.
+  worldedit-commands: true
+
+  # Monitor every command owned by these mods (matched by owning mod id,
+  # e.g. "luckperms"; "minecraft" covers vanilla commands).
+  # Leave empty to disable.
+  by-plugin: []
+  # by-plugin:
+  #   - "luckperms"
+  #   - "worldedit"
+
+  # Command blacklist - these commands will never be logged
+  # Separate lists for player and console commands
+  command-blacklist:
+    enabled: true
+
+    # Player commands to never log
+    player:
+      - "login"
+      - "register"
+      - "password"
+      - "2fa"
+
+    # Console commands to never log
+    # Useful for filtering out plugin automation
+    console:
+      - "examplecommand"
+
+# Bypass permissions
+# Players with these permissions (via a permissions provider, if present) will NOT be monitored
+# Give to trusted admins who don't need watching
+# adminwatchdog.bypass.commands - bypass command logging
+# adminwatchdog.bypass.creative - bypass creative inventory logging
+# adminwatchdog.bypass.customresponses - bypass custom response triggers
+# adminwatchdog.bypass.gamemode - bypass gamemode change logging
+
+# Logging settings
+logging:
+  # Enable file logging
+  file-logging: true
+
+  # Log file name format (use %date% for current date)
+  log-file-format: "commands-%date%.log"
+
+  # Maximum log file size in MB (0 = unlimited)
+  max-file-size: 10
+
+  # Number of old log files to keep
+  keep-old-logs: 5
+
+  # Store logged events in a local SQLite database (data folder/adminwatchdog.db)
+  # so they can be queried with /adminwatchdog history <player>
+  database-logging: true
+
+  # Delete audit log entries older than this many days (0 = keep forever)
+  database-retention-days: 30
+
+# Update checker settings
+update-checker:
+  # Enable automatic update checking
+  enabled: true
+  # Send Discord notifications for updates
+  discord-notifications: true
+
+# General settings
+general:
+  # Debug mode (more verbose logging)
+  debug: false
+
+  # Mod prefix for messages
+  prefix: "&7[&6AdminWatchdog&7]&r "
+
+  # Date/time format for logs
+  time-format: "yyyy-MM-dd HH:mm:ss"
+
+# Don't change this unless you know what you're doing
+config-version: 6

@@ -148,3 +148,7 @@ tmp/
 
 folia-test-server
 graphify-out
+# ===== Fabric port =====
+fabric/.gradle/
+fabric/build/
+fabric/run/

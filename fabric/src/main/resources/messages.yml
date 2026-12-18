@@ -1,0 +1,84 @@
+# AdminWatchdog message templates
+# You can edit any value below.
+# Keep placeholder tokens exactly as they are.
+# Common placeholders: %player%, %command%, %oldmode%, %newmode%, %time%, %sender%
+
+# Mod startup and shutdown
+plugin:
+  enabled: "AdminWatchdog is now running."
+  disabled: "AdminWatchdog has been stopped."
+
+# Command feedback
+commands:
+  usage: "Usage: /adminwatchdog <version|v|ver|reload|update|checkupdate|history>"
+  version: "AdminWatchdog version: %version%"
+  reload-success: "Configuration reloaded."
+  reload-failed: "Could not reload the configuration."
+  no-permission: "You do not have permission to run that command."
+
+# /adminwatchdog history <player> [limit]
+history:
+  usage: "Usage: /adminwatchdog history <player> [limit]"
+  header: "<gray>--- Audit history for <white>%player%</white> (%count%) ---</gray>"
+  entry: "<gray>[%time%] [%type%]</gray> %detail%"
+  none: "<gray>No audit history found for %player%.</gray>"
+  failed: "<red>Failed to fetch history: %error%</red>"
+
+# Vanish state labels (used by the vanish-change messages)
+vanish:
+  state-hidden: "is now hidden"
+  state-visible: "is now visible"
+
+# Creative inventory action labels (best-effort)
+creative-action:
+  take: "took"
+  place: "placed"
+  drop: "dropped"
+
+# Local log output
+logging:
+  vanish-change: "[%time%] [VANISH] %player% %state% (via %plugin%)"
+  console-command: "[%time%] [CONSOLE] %sender% ran /%command%"
+  player-command: "[%time%] %prefix%%player% ran %command% via %plugin%"
+  permission-command: "[%time%] [PERM] %player% ran %command% via %plugin%"
+  creative-inventory: "[%time%] %prefix%%player% %action% %amount%x %item% (creative)"
+  creative-inventory-detailed: "[%time%] %prefix%%player% %action% %amount%x %item% (%material%) (creative)"
+  creative-item-drop: "[%time%] %player% dropped %amount%x %item% (%material%) from creative mode"
+  creative-item-pickup: "[%time%] %picker% picked up %amount%x %item% (%material%) originally dropped by %dropper%"
+  creative-lore-trigger: "[%time%] [LORE-TRIGGER] %player% (%creative_action%) %amount%x %item% (%material%) matched lore '%matched_lore%' from pattern '%lore_pattern%' related='%other_player%'"
+  creative-material-trigger: "[%time%] [MATERIAL-TRIGGER] %player% (%creative_action%) %amount%x %item% (%material%) matched material '%matched_material%' from pattern '%material_pattern%' related='%other_player%'"
+
+# Discord webhook messages
+discord:
+  vanish-change: "**%player%** %state% %cause% (%plugin%)"
+  console-command: "**Console** ran `/%command%`"
+  player-command: "**%player%** ran `%command%` (via %plugin%)"
+  permission-command: "**%player%** (permission match) ran `%command%` (via %plugin%)"
+  creative-inventory: "**%player%** %action% **%amount%x %item%** (creative)"
+  creative-inventory-detailed: "**%player%** %action% **%amount%x %item%** (%material%) (creative)"
+  creative-item-drop: "**%player%** dropped **%amount%x %item%** from creative mode"
+  creative-item-pickup: "**%picker%** picked up **%amount%x %item%** (dropped by **%dropper%**)"
+  update-available: "**AdminWatchdog update available** Current: %current% | Latest: %latest% | Download: %download%"
+
+# Update checker messages
+update:
+  notification: "<yellow><bold>Update available:</bold> AdminWatchdog <white>%latest%</white> is out. You are on <white>%current%</white>. Download: <aqua>%download%</aqua></yellow>"
+  check-start: "Checking for updates now..."
+  check-success: "Update check complete. Current: %current% | Latest: %latest%"
+  check-failed: "Update check failed: %error%"
+  up-to-date: "You are already on the latest version (%current%)."
+  available: "Update found: %current% -> %latest%"
+  download: "<aqua>Download: <click:open_url:'%download%'><underlined>%download%</underlined></click></aqua>"
+
+# Error messages
+errors:
+  webhook-not-set: "Webhook URL is missing in config.yml"
+  webhook-failed: "Webhook request failed (HTTP %code%)"
+  log-file-creation-failed: "Could not create the log file"
+  config-load-failed: "Could not load configuration file: %file%"
+
+# Prefixes by monitored user type
+prefixes:
+  op: "[OP] "
+  permission: "[PERM] "
+  normal: ""
