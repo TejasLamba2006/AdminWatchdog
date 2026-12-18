@@ -1,0 +1,9 @@
+{
+	"schemaVersion": 1,
+	"id": "adminwatchdog-test",
+	"version": "1.0.0",
+	"name": "AdminWatchdog client gametest",
+	"environment": "client",
+	"entrypoints": { "fabric-client-gametest": ["com.github.tejaslamba2006.adminwatchdog.fabric.gametest.CreativeEventsGameTest"] },
+	"depends": { "adminwatchdog": "*" }
+}

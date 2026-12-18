@@ -3,9 +3,12 @@ plugins {
 }
 
 // Commands#performCommand changed shape in 26.4, so the CommandsMixin lives in a per-version source dir.
-def compat = minecraft_version.startsWith('26.3') ? 'mc26_3' : 'mc26_4'
-def mcDep = compat == 'mc26_3' ? '~26.3' : '~26.4'
+def compat = minecraft_version.startsWith('26.4') ? 'mc26_4' : 'mc26_3'
+def mcDep = project.hasProperty('awtest') ? '*' : (compat == 'mc26_3' ? '~26.3' : '~26.4')
 sourceSets.main.java.srcDir "src/${compat}/java"
+
+// "-Pawtest" loads the mod in the client JVM so client gametests can run an in-process dedicated server.
+def modEnv = project.hasProperty('awtest') ? '*' : 'server'
 
 version = "${mod_version}+mc${minecraft_version}"
 base { archivesName = project.archives_base_name }
@@ -27,7 +30,19 @@ dependencies {
 processResources {
 	inputs.property "version", project.version
 	inputs.property "mcDep", mcDep
-	filesMatching("fabric.mod.json") { expand "version": project.version, "mcDep": mcDep }
+	inputs.property "modEnv", modEnv
+	filesMatching("fabric.mod.json") { expand "version": project.version, "mcDep": mcDep, "modEnv": modEnv }
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "adminwatchdog-test"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+		clearRunDirectory = true
+	}
 }
 
 tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
@@ -35,4 +50,9 @@ tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25
+}
+
+// Local dev machines have a real display; CI without one should drop -PnoXvfb.
+tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+	if (project.hasProperty('noXvfb')) { useXvfb = false }
 }
