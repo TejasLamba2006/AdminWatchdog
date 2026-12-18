@@ -2,6 +2,23 @@
 
 All notable changes to AdminWatchdog will be documented in this file.
 
+## [1.5.0] - 2026-12-18
+
+### Changed
+
+- **Minecraft 26.x support** - Built against Paper API `26.2.build.135-stable`; verified loading and running `/adminwatchdog version|history|reload` on Paper 26.2, 26.3, 26.4.1 and Folia 26.2, 26.3. `plugin.yml` `api-version` is `26.2`. No source changes were needed in the plugin classes; the Paper API surface used here is unchanged across 26.2-26.4.
+- **Java 25 required** - Paper 26.x ships class files for Java 25, so `maven.compiler.release` is 25. Servers on 1.21.x / Java 21 are no longer supported; stay on 1.4.5 for those.
+- **Build** - `paper.api.version` Maven property selects the API to compile against (`-Dpaper.api.version=26.3.build.277-stable`). `maven-shade-plugin` 3.6.1 (older versions reject Java 25 class files) and `maven-compiler-plugin` 3.14.0.
+
+### Added
+
+- **Fabric port (`fabric/`)** - Server-side Fabric mod for Minecraft 26.3 and 26.4.x (Gradle, Loom 1.19, Fabric API 0.170.0). Same `config.yml`/`messages.yml` keys, SQLite audit log, Discord webhook, and `/adminwatchdog|aw|awdog version|reload|update|history`. Hooks are mixins on `Commands#performCommand`, `ServerPlayer#setGameMode`, `ServerGamePacketListenerImpl#handleSetCreativeModeSlot`, `ServerPlayer#drop` and `ItemEntity#playerTouch`. `Commands#performCommand` and the command argument types changed in 26.4, so `CommandsMixin` and `CommandCompat` exist per version under `fabric/src/mc26_3` and `fabric/src/mc26_4`, selected by `-Pminecraft_version`. Verified on a Fabric 26.3 and a 26.4.1 dedicated server: startup, mixin audit, console command logging, `aw version|history|reload`.
+- Fabric limits: no vanish integration, no bStats; `monitoring.by-plugin` matches only explicit `modid:command` labels; bypass nodes use the Fabric permission API (default: denied).
+
+### Known limits
+
+- Item thumbnails in creative-inventory embeds use `mc.nerothe.com/img/1.21.8`, which has no images for items added after 1.21.8; those embeds render without a thumbnail.
+
 ## [1.4.5] - 2026-09-25
 
 ### Fixed
