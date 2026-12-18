@@ -15,8 +15,18 @@ All notable changes to AdminWatchdog will be documented in this file.
 - **Fabric port (`fabric/`)** - Server-side Fabric mod for Minecraft 26.3 and 26.4.x (Gradle, Loom 1.19, Fabric API 0.170.0). Same `config.yml`/`messages.yml` keys, SQLite audit log, Discord webhook, and `/adminwatchdog|aw|awdog version|reload|update|history`. Hooks are mixins on `Commands#performCommand`, `ServerPlayer#setGameMode`, `ServerGamePacketListenerImpl#handleSetCreativeModeSlot`, `ServerPlayer#drop` and `ItemEntity#playerTouch`. `Commands#performCommand` and the command argument types changed in 26.4, so `CommandsMixin` and `CommandCompat` exist per version under `fabric/src/mc26_3` and `fabric/src/mc26_4`, selected by `-Pminecraft_version`. Verified on a Fabric 26.3 and a 26.4.1 dedicated server: startup, mixin audit, console command logging, `aw version|history|reload`.
 - Fabric limits: no vanish integration, no bStats; `monitoring.by-plugin` matches only explicit `modid:command` labels; bypass nodes use the Fabric permission API (default: denied).
 
+### Fixed
+
+- **Gamemode notifications** - `messages.yml` had no `logging.gamemode-change` / `discord.gamemode-change` entries, so every gamemode change logged and posted the literal text `Message not found: ...`. Both keys restored (found by the real-client gametest below).
+- **Fabric creative inventory logged twice** - `ServerGamePacketListenerImpl#handleSetCreativeModeSlot` first runs on the network thread, re-queues itself and throws; the HEAD hook counted both runs. It now acts only on the server thread.
+
+### Tests
+
+- **Real-client gametests (`fabric/src/gametest`)** - `CreativeEventsGameTest` uses Fabric's client gametest API: a real Minecraft client joins, runs `/gamemode creative`, takes and drops creative items, and the test asserts the audit log, `commands.log` and a local webhook receiver. In-process Fabric dedicated server: `gradle runClientGameTest -PnoXvfb -Pawtest -Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.0+26.4.1`. Against an external server (the Paper plugin): same task with `AWTEST_EXTERNAL=host:port AWTEST_HOOK_PORT=<webhook port> AWTEST_LOGDIR=<plugins/AdminWatchdog>`; the player `Player0` must be op. Passed: Fabric 26.3 and 26.4.1; Paper 26.3 and 26.4.1; Folia 26.3. Paper/Folia 26.2 are smoke-tested only (server start, `version|history|reload`) because the Fabric project does not build for 26.2.
+
 ### Known limits
 
+- Creative `take`/`place` labels are heuristics and differ: the Paper plugin reports a synthetic hotbar-slot packet as `placed`, the Fabric mod as `took`.
 - Item thumbnails in creative-inventory embeds use `mc.nerothe.com/img/1.21.8`, which has no images for items added after 1.21.8; those embeds render without a thumbnail.
 
 ## [1.4.5] - 2026-09-25
