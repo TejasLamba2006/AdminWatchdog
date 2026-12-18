@@ -37,6 +37,7 @@ creative-action:
 
 # Local log output
 logging:
+  gamemode-change: "[%time%] [OP] %player%: switched gamemode from %oldmode% to %newmode%"
   vanish-change: "[%time%] [VANISH] %player% %state% (via %plugin%)"
   console-command: "[%time%] [CONSOLE] %sender% ran /%command%"
   player-command: "[%time%] %prefix%%player% ran %command% via %plugin%"
@@ -50,6 +51,7 @@ logging:
 
 # Discord webhook messages
 discord:
+  gamemode-change: "🎮 **%player%** switched gamemode from **%oldmode%** to **%newmode%**"
   vanish-change: "**%player%** %state% %cause% (%plugin%)"
   console-command: "**Console** ran `/%command%`"
   player-command: "**%player%** ran `%command%` (via %plugin%)"
