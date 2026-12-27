@@ -343,6 +343,14 @@ public class ConfigManager {
         return config.getBoolean("logging.file-logging", true);
     }
 
+    public int getMaxLogFileSizeMb() {
+        return config.getInt("logging.max-file-size", 10);
+    }
+
+    public int getKeepOldLogs() {
+        return config.getInt("logging.keep-old-logs", 5);
+    }
+
     public boolean isDatabaseLoggingEnabled() {
         return config.getBoolean("logging.database-logging", true);
     }

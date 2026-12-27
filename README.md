@@ -26,9 +26,9 @@ It runs as a plugin on Paper, Folia and Purpur, and as a server-side mod on Fabr
 
 | Server | Minecraft | Java | Download |
 |--------|-----------|------|----------|
-| Paper, Purpur | 26.2 to 26.4.1 | 25 | `1.5.1` |
-| Folia | 26.2, 26.3 | 25 | `1.5.1` |
-| Fabric | 26.3, 26.4, 26.4.1 | 25 | `1.5.1+mc<your Minecraft version>` |
+| Paper, Purpur | 26.2 to 26.4.1 | 25 | `1.5.2` |
+| Folia | 26.2, 26.3 | 25 | `1.5.2` |
+| Fabric | 26.3, 26.4, 26.4.1 | 25 | `1.5.2+mc<your Minecraft version>` |
 | Paper, Folia, Purpur, Spigot | 1.21 to 26.1.2 | 21 | `1.4.5` |
 
 ## Installation
@@ -140,7 +140,9 @@ On Paper, Folia and Purpur, `adminwatchdog.bypass.*` grants all four bypass perm
 
 ## Stored data
 
-Actions are saved in `adminwatchdog.db`, an SQLite file next to the config, and in daily `commands-<date>.log` files. Database entries are deleted after 30 days by default. Set `logging.database-retention-days` to `0` to keep them.
+Actions are saved in `adminwatchdog.db`, an SQLite file next to the config, and in `commands.log`. Database entries are deleted after 30 days by default. Set `logging.database-retention-days` to `0` to keep them.
+
+When `commands.log` reaches 10 MB (`logging.max-file-size`), it is renamed to `commands.log.1` and a new one is started. The 5 newest old files are kept (`logging.keep-old-logs`) and older ones are deleted. Set either option to `0` for no limit.
 
 The server contacts your Discord webhook, and Modrinth for the update check. The Paper plugin also sends anonymous usage statistics to [bStats](https://bstats.org/plugin/bukkit/AdminWatchdog/29010). Turn these off with `update-checker.enabled: false` and in `plugins/bStats/config.yml`.
 

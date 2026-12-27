@@ -174,11 +174,14 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
         String text = readLogs(Path.of("config/adminwatchdog"));
         System.out.println("AWTEST commands.log=" + text.replace('\n', '|'));
         check(text.contains(name), "commands.log has no entries for " + name);
+        Path rotated = Path.of("config/adminwatchdog/commands.log.1");
+        check(Files.exists(rotated) && Files.readString(rotated).startsWith(OLD_LOG), "the full commands.log was not moved to commands.log.1");
+        check(!text.contains(OLD_LOG), "commands.log still has the entries from before rotation");
     }
 
     private static String readLogs(Path dir) throws java.io.IOException {
         try (var files = Files.list(dir)) {
-            return files.filter(p -> p.getFileName().toString().startsWith("commands")).map(p -> {
+            return files.filter(p -> p.getFileName().toString().matches("commands.*\\.log")).map(p -> {
                 try {
                     return Files.readString(p);
                 } catch (Exception e) {
@@ -299,13 +302,16 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
         }
     }
 
-    /** Ship the default config with the webhook, drop tracking and file logging pointed at the test setup. */
+    private static final String OLD_LOG = "entry from before rotation";
+
+    /** Default config with the webhook and drop tracking pointed at the test setup, plus a commands.log that is already full. */
     private static void seedConfig(String url) throws Exception {
         String yml;
         try (var in = CreativeEventsGameTest.class.getResourceAsStream("/config.yml")) {
             yml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         yml = yml.replace("webhook-url: \"\"", "webhook-url: \"" + url + "\"")
+                .replace("max-file-size: 10", "max-file-size: 1")
                 .replaceFirst("batching:\\n    enabled: true", "batching:\n    enabled: false")
                 .replaceFirst("creative-item-drops:\\n    enabled: false", "creative-item-drops:\n    enabled: true")
                 .replaceFirst("update-checker:\\n  # Enable automatic update checking\\n  enabled: true",
@@ -313,5 +319,6 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
         Path dir = Path.of("config/adminwatchdog");
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("config.yml"), yml);
+        Files.writeString(dir.resolve("commands.log"), OLD_LOG + "\n" + "x".repeat(1024 * 1024) + "\n");
     }
 }

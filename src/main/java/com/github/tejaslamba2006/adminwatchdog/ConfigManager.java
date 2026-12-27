@@ -345,6 +345,14 @@ public class ConfigManager {
         return plugin.getConfig().getBoolean("logging.file-logging", true);
     }
 
+    public int getMaxLogFileSizeMb() {
+        return plugin.getConfig().getInt("logging.max-file-size", 10);
+    }
+
+    public int getKeepOldLogs() {
+        return plugin.getConfig().getInt("logging.keep-old-logs", 5);
+    }
+
     public boolean isDatabaseLoggingEnabled() {
         return plugin.getConfig().getBoolean("logging.database-logging", true);
     }

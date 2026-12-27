@@ -45,11 +45,45 @@ public final class AuditLogStorage {
         executor.scheduleAtFixedRate(this::cleanup, 1, 24, TimeUnit.HOURS);
     }
 
+    /**
+     * Once file reaches maxBytes, renames it to file.1, shifting file.1 to file.2 and so on,
+     * then deletes the ones numbered above keep. Zero or less means no limit for either.
+     */
+    static void rotate(Path file, long maxBytes, int keep) throws IOException {
+        if (maxBytes <= 0 || !Files.exists(file) || Files.size(file) < maxBytes) {
+            return;
+        }
+        int free = 1;
+        while (Files.exists(numbered(file, free))) {
+            free++;
+        }
+        for (int i = free; i > 1; i--) {
+            Files.move(numbered(file, i - 1), numbered(file, i));
+        }
+        Files.move(file, numbered(file, 1));
+        if (keep > 0) {
+            for (int i = keep + 1; Files.deleteIfExists(numbered(file, i)); i++) {
+            }
+        }
+    }
+
+    private static Path numbered(Path file, int number) {
+        return file.resolveSibling(file.getFileName() + "." + number);
+    }
+
     public void writeFileLog(String logEntry) {
         if (!cfg.isFileLoggingEnabled()) {
             return;
         }
         executor.execute(() -> {
+            try {
+                rotate(logFile, cfg.getMaxLogFileSizeMb() * 1024L * 1024L, cfg.getKeepOldLogs());
+            } catch (IOException e) {
+                // Keep appending to the full file: a failed rename must not lose the entry.
+                if (cfg.isDebugEnabled()) {
+                    log.warn("Failed to rotate commands.log", e);
+                }
+            }
             try {
                 Files.createDirectories(dataDir);
                 Files.writeString(logFile, logEntry + System.lineSeparator(), StandardCharsets.UTF_8,

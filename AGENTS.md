@@ -35,7 +35,7 @@ Console commands: console-monitoring switch, custom response, blacklist.
 - `CommandListener`: all event hooks. Creative drop-to-pickup tracking is keyed by `Item.getUniqueId()` and expires after `creative-item-drops.tracking-duration`; a pickup by the dropper is ignored.
 - `ConfigManager`: config and messages, migration, alias expansion, custom-response matcher, placeholder constants (`%time%`, `%player%`, `%command%`, `%sender%`).
 - `DiscordManager`: webhook JSON, mentions, batching, HTTP 429 backoff.
-- `AuditLogStorage`: table `audit_log(id, ts, player, type, detail)` in `adminwatchdog.db`, retention, `commands.log` appends.
+- `AuditLogStorage`: table `audit_log(id, ts, player, type, detail)` in `adminwatchdog.db`, retention, `commands.log` appends and rotation (`rotate`, same code in both projects). `logging.log-file-format` is in the config but nothing reads it.
 - `VanishListener`: SuperVanish/PremiumVanish and EssentialsX, in nested handler classes.
 - `UpdateChecker` (Modrinth API), `Commands`, `MinecraftApiHelper` (item names and image URLs).
 

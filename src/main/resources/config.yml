@@ -169,13 +169,14 @@ logging:
   # Enable file logging
   file-logging: true
 
-  # Log file name format (use %date% for current date)
+  # Not used: the log file is always commands.log
   log-file-format: "commands-%date%.log"
 
-  # Maximum log file size in MB (0 = unlimited)
+  # Maximum size of commands.log in MB, whole numbers only (0 = unlimited)
+  # A full file is renamed to commands.log.1, the previous one to commands.log.2, and so on
   max-file-size: 10
 
-  # Number of old log files to keep
+  # Number of old log files to keep (0 = keep all)
   keep-old-logs: 5
 
   # Store logged events in a local SQLite database (data folder/adminwatchdog.db)

@@ -2,6 +2,17 @@
 
 All notable changes to AdminWatchdog will be documented in this file.
 
+## [1.5.2] - 2026-12-27
+
+### Fixed
+
+- **`logging.max-file-size` and `logging.keep-old-logs` had no effect** - no code read either key, so `commands.log` grew without limit. `AuditLogStorage#rotate` (Paper and Fabric) now runs before each append on the audit executor: at `max-file-size` MB (default 10) `commands.log` becomes `commands.log.1`, existing numbered files shift up by one, and files numbered above `keep-old-logs` (default 5) are deleted. `0` means no limit for either key. If a rename fails, entries keep going to the current file.
+- On the first logged action after updating, a `commands.log` already over the limit is renamed to `commands.log.1`. Nothing in it is deleted.
+
+### Known limits
+
+- `logging.log-file-format` is still not read; the file is always `commands.log`. The comment in `config.yml` now says so.
+
 ## [1.5.1] - 2026-12-27
 
 ### Fixed

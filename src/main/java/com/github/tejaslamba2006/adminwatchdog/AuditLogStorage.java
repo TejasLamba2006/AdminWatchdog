@@ -1,6 +1,9 @@
 package com.github.tejaslamba2006.adminwatchdog;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -44,14 +47,49 @@ public final class AuditLogStorage {
             return;
         }
         executor.execute(() -> {
+            try {
+                rotate(logFile.toPath(), plugin.getConfigManager().getMaxLogFileSizeMb() * 1024L * 1024L,
+                        plugin.getConfigManager().getKeepOldLogs());
+            } catch (IOException e) {
+                // Keep appending to the full file: a failed rename must not lose the entry.
+                if (plugin.getConfigManager().isDebugEnabled()) {
+                    plugin.getLogger().warning("Failed to rotate commands.log: " + e);
+                }
+            }
             try (java.io.FileWriter writer = new java.io.FileWriter(logFile, true)) {
                 writer.write(logEntry + System.lineSeparator());
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
                 if (plugin.getConfigManager().isDebugEnabled()) {
                     e.printStackTrace();
                 }
             }
         });
+    }
+
+    /**
+     * Once file reaches maxBytes, renames it to file.1, shifting file.1 to file.2 and so on,
+     * then deletes the ones numbered above keep. Zero or less means no limit for either.
+     */
+    static void rotate(Path file, long maxBytes, int keep) throws IOException {
+        if (maxBytes <= 0 || !Files.exists(file) || Files.size(file) < maxBytes) {
+            return;
+        }
+        int free = 1;
+        while (Files.exists(numbered(file, free))) {
+            free++;
+        }
+        for (int i = free; i > 1; i--) {
+            Files.move(numbered(file, i - 1), numbered(file, i));
+        }
+        Files.move(file, numbered(file, 1));
+        if (keep > 0) {
+            for (int i = keep + 1; Files.deleteIfExists(numbered(file, i)); i++) {
+            }
+        }
+    }
+
+    private static Path numbered(Path file, int number) {
+        return file.resolveSibling(file.getFileName() + "." + number);
     }
 
     private void open() {

@@ -6,9 +6,9 @@ AdminWatchdog tells your Discord channel when staff run commands, change gamemod
 
 | Your server | Minecraft | Java | Version |
 |---|---|---|---|
-| Paper, Purpur | 26.2 to 26.4.1 | 25 | `1.5.1` |
-| Folia | 26.2, 26.3 | 25 | `1.5.1` |
-| Fabric | 26.3, 26.4, 26.4.1 | 25 | `1.5.1+mc` followed by your Minecraft version |
+| Paper, Purpur | 26.2 to 26.4.1 | 25 | `1.5.2` |
+| Folia | 26.2, 26.3 | 25 | `1.5.2` |
+| Fabric | 26.3, 26.4, 26.4.1 | 25 | `1.5.2+mc` followed by your Minecraft version |
 | Paper, Folia, Purpur, Spigot | 1.21 to 26.1.2 | 21 | `1.4.5` |
 
 ## Install
