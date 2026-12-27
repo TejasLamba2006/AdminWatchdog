@@ -116,7 +116,7 @@ Use an installed `gradle` (9.8.2 works): there is no wrapper, although a comment
 - The Fabric entrypoint is `main`, not `server`, so the mod also loads in the client gametest JVM.
 
 **Release**
-1. Bump the version: plugin in `pom.xml` and `src/main/resources/plugin.yml`, mod in `mod_version` in `fabric/gradle.properties`. Either can be released alone. Both share one Modrinth project, and the Paper `UpdateChecker` takes the newest `release` of any loader, so a Fabric release published last shows Paper servers a false update notice.
+1. Bump the version: plugin in `pom.xml` and `src/main/resources/plugin.yml`, mod in `mod_version` in `fabric/gradle.properties`. Either can be released alone. Both share one Modrinth project, and `UpdateChecker` in 1.5.0 and older takes the newest `release` of any loader. When releasing both, publish the Paper jar last, so those servers are pointed at a Paper file.
 2. Update `CHANGELOG.md`.
 3. Commit, and check that `git status --short src fabric pom.xml` lists no source changes, so the published jars can be rebuilt from git.
 4. Build the plugin jar and one Fabric jar per Minecraft version.

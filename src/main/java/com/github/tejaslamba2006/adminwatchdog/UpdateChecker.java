@@ -21,7 +21,8 @@ import java.util.logging.Level;
 public final class UpdateChecker {
 
     private static final String MODRINTH_PROJECT_SLUG = "adminwatchdog";
-    private static final String MODRINTH_API_URL = "https://api.modrinth.com/v2/project/%s/version";
+    // Filtered: the project also hosts the Fabric mod.
+    private static final String MODRINTH_API_URL = "https://api.modrinth.com/v2/project/%s/version?loaders=%%5B%%22paper%%22,%%22folia%%22%%5D";
     private static final String MODRINTH_VERSION_PAGE_URL = "https://modrinth.com/plugin/%s/version/%s";
     private static final long STARTUP_DELAY_TICKS = 100L;
     private static final int CONNECTION_TIMEOUT = 5000;

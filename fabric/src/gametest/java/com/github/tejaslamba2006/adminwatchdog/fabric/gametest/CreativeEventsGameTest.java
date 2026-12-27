@@ -171,17 +171,20 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
         check(hooks.toLowerCase().contains("diamond"), "webhook never mentioned the diamond drop");
         check(hooks.toLowerCase().contains("sword"), "webhook never mentioned the creative sword");
 
-        Path log = Path.of("config/adminwatchdog");
-        try (var files = Files.list(log)) {
-            String text = files.filter(p -> p.getFileName().toString().startsWith("commands")).map(p -> {
+        String text = readLogs(Path.of("config/adminwatchdog"));
+        System.out.println("AWTEST commands.log=" + text.replace('\n', '|'));
+        check(text.contains(name), "commands.log has no entries for " + name);
+    }
+
+    private static String readLogs(Path dir) throws java.io.IOException {
+        try (var files = Files.list(dir)) {
+            return files.filter(p -> p.getFileName().toString().startsWith("commands")).map(p -> {
                 try {
                     return Files.readString(p);
                 } catch (Exception e) {
                     return "";
                 }
             }).collect(Collectors.joining("\n"));
-            System.out.println("AWTEST commands.log=" + text.replace('\n', '|'));
-            check(text.contains(name), "commands.log has no entries for " + name);
         }
     }
 
@@ -218,22 +221,23 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
 
             ctx.runOnClient(mc -> mc.player.connection.sendCommand("gamemode creative"));
             ctx.waitFor(mc -> mc.player.hasInfiniteMaterials(), 20 * 20);
-            ctx.waitTicks(20);
+            for (String item : List.of("cobblestone 64", "torch 12", "iron_sword")) {
+                ctx.runOnClient(mc -> mc.player.connection.sendCommand("give @s minecraft:" + item));
+            }
+            ctx.waitFor(mc -> mc.player.getInventory().contains(new ItemStack(Items.IRON_SWORD)), 20 * 20);
+            ctx.getInput().pressKey(o -> o.keyInventory);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof CreativeModeInventoryScreen);
+            ctx.waitTicks(60);
+            int opened = count(readLogs(logDir), "(creative)");
+            check(opened == 0, "opening the creative inventory logged " + opened + " entries, expected 0");
+            ctx.setScreen(() -> null);
+            ctx.waitTicks(5);
             ctx.runOnClient(mc -> mc.gameMode.handleCreativeModeItemAdd(new ItemStack(Items.DIAMOND_SWORD), 36));
             ctx.waitTicks(20);
             ctx.runOnClient(mc -> mc.gameMode.handleCreativeModeItemDrop(new ItemStack(Items.DIAMOND, 3)));
             ctx.waitTicks(60);
 
-            String text;
-            try (var files = Files.list(logDir)) {
-                text = files.filter(p -> p.getFileName().toString().startsWith("commands")).map(p -> {
-                    try {
-                        return Files.readString(p);
-                    } catch (Exception e) {
-                        return "";
-                    }
-                }).collect(Collectors.joining("\n"));
-            }
+            String text = readLogs(logDir);
             String hooks = String.join("\n", webhookBodies);
             System.out.println("AWTEST ext.log=" + text.replace('\n', '|'));
             System.out.println("AWTEST ext.webhook=" + hooks.replace('\n', ' '));
