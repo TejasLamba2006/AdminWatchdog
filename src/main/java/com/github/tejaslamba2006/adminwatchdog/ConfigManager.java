@@ -26,18 +26,26 @@ public class ConfigManager {
     public static final String COMMAND_PLACEHOLDER = "%command%";
     public static final String SENDER_PLACEHOLDER = "%sender%";
 
-    private static final int CURRENT_CONFIG_VERSION = 2;
+    private static final int CURRENT_CONFIG_VERSION = 6;
     private static final String CONFIG_VERSION_KEY = "config-version";
+    private static final Pattern COMPARATOR_ARG_PATTERN = Pattern.compile("^(>|<|>=|<=|==)-?\\d+(\\.\\d+)?$");
 
     private final AdminWatchdog plugin;
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
     private FileConfiguration messagesConfig;
     private File messagesFile;
+    private volatile List<CompiledCustomResponse> playerResponses = List.of();
+    private volatile List<CompiledCustomResponse> consoleResponses = List.of();
+
+    private record CompiledCustomResponse(String key, String patternLower, String response, boolean advanced,
+            String[] patArgs, Pattern[] argRegexes) {
+    }
 
     public ConfigManager(AdminWatchdog plugin) {
         this.plugin = plugin;
         updateConfigIfNeeded();
         loadMessages();
+        compileCustomResponses();
     }
 
     private void loadMessages() {
@@ -130,6 +138,7 @@ public class ConfigManager {
     public void reloadConfigs() {
         updateConfigIfNeeded();
         loadMessages();
+        compileCustomResponses();
     }
 
     public String getMessage(String path) {
@@ -297,7 +306,7 @@ public class ConfigManager {
     }
 
     public boolean isDiscordBatchingEnabled() {
-        return plugin.getConfig().getBoolean("discord.batching.enabled", false);
+        return plugin.getConfig().getBoolean("discord.batching.enabled", true);
     }
 
     public int getDiscordBatchIntervalMs() {
@@ -372,42 +381,34 @@ public class ConfigManager {
         return plugin.getConfig().getBoolean("update-checker.discord-notifications", true);
     }
 
-    /**
-     * Finds a matching custom response for a command, with wildcard support.
-     * Patterns:
-     * - Simple: "lp" matches "/lp" only
-     * - Subcommand: "lp user" matches "/lp user ..."
-     * - Wildcards: "lp user * permission set *" where * matches any single argument
-     * 
-     * @param command   The full command (e.g., "/lp user Steve permission set *")
-     * @param isConsole Whether this is a console command
-     * @return Map entry with pattern key and response value, or null if no match
-     */
-    public Map.Entry<String, String> findMatchingCustomResponse(String command, boolean isConsole) {
-        String sectionPath = isConsole ? "custom-responses.console" : "custom-responses.player";
-        ConfigurationSection section = plugin.getConfig().getConfigurationSection(sectionPath);
+    private void compileCustomResponses() {
+        this.playerResponses = compileSection("custom-responses.player", true);
+        this.consoleResponses = compileSection("custom-responses.console", false);
+    }
 
-        // Fallback to old format (direct under custom-responses)
-        if (section == null) {
+    private List<CompiledCustomResponse> compileSection(String sectionPath, boolean fallbackToRoot) {
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection(sectionPath);
+        if (section == null && fallbackToRoot) {
             section = plugin.getConfig().getConfigurationSection("custom-responses");
-            if (section == null) {
-                return null;
-            }
+        }
+        if (section == null) {
+            return List.of();
         }
 
-        String cleanCommand = command.toLowerCase().replaceFirst("^/", "");
-
-        List<String> keys = section.getKeys(false).stream()
-                .filter(key -> !key.equalsIgnoreCase("enabled"))
+        ConfigurationSection targetSection = section;
+        List<String> keys = targetSection.getKeys(false).stream()
+                .filter(key -> !key.equalsIgnoreCase("enabled")
+                        && !key.equalsIgnoreCase("suppress-normal-logging")
+                        && !key.equalsIgnoreCase("rate-limit")
+                        && !key.equalsIgnoreCase("player")
+                        && !key.equalsIgnoreCase("console")
+                        && !targetSection.isConfigurationSection(key))
                 .sorted((a, b) -> {
-
-                    int aWords = a.split("\\s+").length;
-                    int bWords = b.split("\\s+").length;
-
+                    int aWords = a.trim().split("\\s+").length;
+                    int bWords = b.trim().split("\\s+").length;
                     if (aWords != bWords) {
                         return Integer.compare(bWords, aWords);
                     }
-
                     boolean aHasWildcard = isAdvancedPattern(a);
                     boolean bHasWildcard = isAdvancedPattern(b);
                     if (aHasWildcard != bHasWildcard) {
@@ -417,32 +418,70 @@ public class ConfigManager {
                 })
                 .toList();
 
+        List<CompiledCustomResponse> compiled = new ArrayList<>(keys.size());
+        for (String key : keys) {
+            String response = targetSection.getString(key, "");
+            if (response.isEmpty()) {
+                continue;
+            }
+            String patternLower = key.toLowerCase().trim();
+            boolean advanced = isAdvancedPattern(patternLower);
+            String[] patArgs = patternLower.split("\\s+");
+            Pattern[] argRegexes = new Pattern[patArgs.length];
+            if (advanced) {
+                for (int i = 0; i < patArgs.length; i++) {
+                    String pWord = patArgs[i];
+                    if (!pWord.equals("*") && pWord.contains("*")) {
+                        String regex = "^" + Pattern.quote(pWord).replace("*", "\\E.*\\Q") + "$";
+                        argRegexes[i] = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
+                    }
+                }
+            }
+            compiled.add(new CompiledCustomResponse(key, patternLower, response, advanced, patArgs, argRegexes));
+        }
+        return List.copyOf(compiled);
+    }
+
+    /**
+     * Finds a matching custom response for a command, with wildcard support.
+     * Patterns:
+     * - Simple: "lp" matches "/lp" only
+     * - Subcommand: "lp user" matches "/lp user ..."
+     * - Wildcards: "lp user * permission set *" where * matches any single argument
+     *
+     * @param command   The full command (e.g., "/lp user Steve permission set *")
+     * @param isConsole Whether this is a console command
+     * @return Map entry with pattern key and response value, or null if no match
+     */
+    public Map.Entry<String, String> findMatchingCustomResponse(String command, boolean isConsole) {
+        List<CompiledCustomResponse> entries = isConsole ? consoleResponses : playerResponses;
+        if (entries.isEmpty()) {
+            return null;
+        }
+
+        String cleanCommand = command.toLowerCase().replaceFirst("^/", "");
+        List<String> variants = getCommandVariants(cleanCommand);
+
         boolean debug = isDebugEnabled();
         if (debug) {
             plugin.getLogger()
                     .info("Matching " + (isConsole ? "console" : "player") + " command: '" + cleanCommand + "'");
-            plugin.getLogger().info("Pattern order: " + keys);
         }
 
-        for (String key : keys) {
-            String pattern = key.toLowerCase();
-
-            boolean matches = getCommandVariants(cleanCommand).stream().anyMatch(variant -> isAdvancedPattern(pattern)
-                    ? matchesAdvancedPattern(variant, pattern)
-                    : variant.equals(pattern) || variant.startsWith(pattern + " "));
+        for (CompiledCustomResponse entry : entries) {
+            boolean matches = variants.stream().anyMatch(variant -> entry.advanced()
+                    ? matchesAdvancedPattern(variant, entry.patArgs(), entry.argRegexes())
+                    : variant.equals(entry.patternLower()) || variant.startsWith(entry.patternLower() + " "));
 
             if (debug) {
-                plugin.getLogger().info("Testing pattern '" + pattern + "': " + matches);
+                plugin.getLogger().info("Testing pattern '" + entry.patternLower() + "': " + matches);
             }
 
             if (matches) {
-                String response = section.getString(key, "");
-                if (!response.isEmpty()) {
-                    if (debug) {
-                        plugin.getLogger().info("Matched pattern: " + pattern);
-                    }
-                    return new AbstractMap.SimpleEntry<>(key, response);
+                if (debug) {
+                    plugin.getLogger().info("Matched pattern: " + entry.patternLower());
                 }
+                return new AbstractMap.SimpleEntry<>(entry.key(), entry.response());
             }
         }
 
@@ -453,19 +492,8 @@ public class ConfigManager {
         return pattern.contains("*") || pattern.contains(">") || pattern.contains("<") || pattern.contains("==");
     }
 
-    /**
-     * Checks if a command matches an advanced pattern.
-     * Pattern: "give * * >=5"
-     * Command: "give Steve diamond 10"
-     * 
-     * @param command The actual command (without leading /)
-     * @param pattern The advanced pattern
-     * @return true if the command matches
-     */
-    private boolean matchesAdvancedPattern(String command, String pattern) {
-
+    private boolean matchesAdvancedPattern(String command, String[] patArgs, Pattern[] argRegexes) {
         String[] cmdArgs = command.trim().split("\\s+");
-        String[] patArgs = pattern.trim().split("\\s+");
 
         if (cmdArgs.length < patArgs.length) {
             return false;
@@ -477,7 +505,7 @@ public class ConfigManager {
 
             if (pWord.equals("*")) {
                 continue;
-            } else if (pWord.matches("^(>|<|>=|<=|==)-?\\d+(\\.\\d+)?$")) {
+            } else if (COMPARATOR_ARG_PATTERN.matcher(pWord).matches()) {
                 try {
                     double cValue = Double.parseDouble(cWord);
                     if (pWord.startsWith(">=")) {
@@ -501,9 +529,8 @@ public class ConfigManager {
                 } catch (NumberFormatException e) {
                     return false;
                 }
-            } else if (pWord.contains("*")) {
-                String regex = "^" + Pattern.quote(pWord).replace("*", "\\E.*\\Q") + "$";
-                if (!Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(cWord).matches()) {
+            } else if (argRegexes[i] != null) {
+                if (!argRegexes[i].matcher(cWord).matches()) {
                     return false;
                 }
             } else if (!pWord.equalsIgnoreCase(cWord)) {

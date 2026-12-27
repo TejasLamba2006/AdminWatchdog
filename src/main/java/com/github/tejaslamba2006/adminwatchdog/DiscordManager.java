@@ -14,9 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 public final class DiscordManager {
@@ -27,19 +29,51 @@ public final class DiscordManager {
     private static final String SENDER_PLACEHOLDER = ConfigManager.SENDER_PLACEHOLDER;
     private static final int MAX_MESSAGE_LENGTH = 1000;
     private static final int MAX_LORE_LENGTH = 200;
+    private static final int CONNECT_TIMEOUT_MS = 5000;
+    private static final int READ_TIMEOUT_MS = 10000;
+    private static final long ERROR_LOG_THROTTLE_MS = 30_000L;
 
     private final AdminWatchdog plugin;
     private final ConcurrentLinkedQueue<String> batchedMessages = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean flushingBatch = new AtomicBoolean(false);
+    private final AtomicBoolean missingWebhookWarned = new AtomicBoolean(false);
+    private final AtomicInteger suppressedErrorCount = new AtomicInteger(0);
+    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "AdminWatchdog-Discord");
+        thread.setDaemon(true);
+        return thread;
+    });
     private ScheduledTask batchFlushTask;
+    private volatile long rateLimitedUntilMs = 0L;
+    private volatile long lastErrorLogTimeMs = 0L;
 
     public DiscordManager(AdminWatchdog plugin) {
         this.plugin = plugin;
         startBatchingTaskIfEnabled();
     }
 
+    private boolean isWebhookConfigured() {
+        String webhookUrl = plugin.getConfigManager().getWebhookUrl();
+        if (webhookUrl == null || webhookUrl.trim().isEmpty()) {
+            if (missingWebhookWarned.compareAndSet(false, true)) {
+                plugin.getLogger().warning(plugin.getConfigManager().getMessage("errors.webhook-not-set"));
+            }
+            return false;
+        }
+        return true;
+    }
+
+    public void reload() {
+        missingWebhookWarned.set(false);
+        if (batchFlushTask != null) {
+            batchFlushTask.cancel();
+            batchFlushTask = null;
+        }
+        startBatchingTaskIfEnabled();
+    }
+
     public void sendToDiscord(String message) {
-        if (!plugin.getConfigManager().isDiscordEnabled()) {
+        if (!plugin.getConfigManager().isDiscordEnabled() || !isWebhookConfigured()) {
             return;
         }
 
@@ -48,12 +82,12 @@ public final class DiscordManager {
 
             int maxBatchMessages = plugin.getConfigManager().getDiscordBatchMaxMessages();
             if (batchedMessages.size() >= maxBatchMessages) {
-                CompletableFuture.runAsync(this::flushBatchedMessages);
+                executor.execute(this::flushBatchedMessages);
             }
             return;
         }
 
-        CompletableFuture.runAsync(() -> {
+        executor.execute(() -> {
             JsonObject payload = new JsonObject();
             payload.addProperty("content", truncate(sanitize(message)));
             JsonObject allowedMentions = new JsonObject();
@@ -75,7 +109,7 @@ public final class DiscordManager {
         long intervalMillis = plugin.getConfigManager().getDiscordBatchIntervalMs();
         batchFlushTask = plugin.getServer().getAsyncScheduler().runAtFixedRate(
                 plugin,
-                task -> flushBatchedMessages(),
+                task -> executor.execute(this::flushBatchedMessages),
                 intervalMillis,
                 intervalMillis,
                 TimeUnit.MILLISECONDS);
@@ -86,15 +120,26 @@ public final class DiscordManager {
             return;
         }
 
+        if (System.currentTimeMillis() < rateLimitedUntilMs) {
+            return;
+        }
+
         if (!flushingBatch.compareAndSet(false, true)) {
             return;
         }
 
         try {
             String nextBatch;
-            while ((nextBatch = buildNextBatchMessage()) != null) {
+            while (System.currentTimeMillis() >= rateLimitedUntilMs && (nextBatch = buildNextBatchMessage()) != null) {
                 JsonObject payload = new JsonObject();
                 payload.addProperty("content", truncate(sanitize(nextBatch)));
+                JsonObject allowedMentions = new JsonObject();
+                JsonArray parse = new JsonArray();
+                parse.add("users");
+                parse.add("roles");
+                parse.add("everyone");
+                allowedMentions.add("parse", parse);
+                payload.add("allowed_mentions", allowedMentions);
                 postToWebhook(payload.toString());
             }
         } finally {
@@ -140,7 +185,14 @@ public final class DiscordManager {
         }
 
         if (!batchedMessages.isEmpty()) {
-            flushBatchedMessages();
+            executor.execute(this::flushBatchedMessages);
+        }
+
+        executor.shutdown();
+        try {
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -279,24 +331,30 @@ public final class DiscordManager {
     }
 
     /**
-     * Builds and sends an embed for an item-related admin action. {@code leadingFields} are
-     * placed before the common Item/Amount[/Material] fields; falls back to a plain-text
-     * message via {@code fallback} if fetching item data or sending fails.
+     * Builds and sends an embed for an item-related admin action on the background
+     * Discord executor thread. Snapshot the ItemStack on the caller thread first.
      */
-    // ponytail: item data is pure now — embeds build synchronously, no async chain left
     private void sendEmbed(ItemStack item, String title, Integer colorOverride,
             List<Map.Entry<String, String>> leadingFields, Runnable fallback) {
+        if (!isWebhookConfigured()) {
+            return;
+        }
+
+        ItemStack snapshot = item.clone();
+        String embedJson;
         try {
-            String embedJson = buildEmbedJson(title, colorOverride, item, MinecraftApiHelper.getItemData(item),
+            embedJson = buildEmbedJson(title, colorOverride, snapshot, MinecraftApiHelper.getItemData(snapshot),
                     leadingFields);
-            postToWebhook(embedJson);
         } catch (Exception e) {
             if (plugin.getConfigManager().isFallbackToSimple()) {
                 fallback.run();
             } else if (plugin.getConfigManager().isDebugEnabled()) {
-                plugin.getLogger().warning("Failed to send embed: " + e.getMessage());
+                plugin.getLogger().warning("Failed to build embed: " + e.getMessage());
             }
+            return;
         }
+
+        executor.execute(() -> postToWebhook(embedJson));
     }
 
     private String buildEmbedJson(String title, Integer colorOverride, ItemStack item,
@@ -380,15 +438,17 @@ public final class DiscordManager {
     }
 
     private void postToWebhook(String jsonPayload) {
-        if (!plugin.getConfigManager().isDiscordEnabled()) {
+        if (!plugin.getConfigManager().isDiscordEnabled() || !isWebhookConfigured()) {
             return;
         }
 
-        String webhookUrl = plugin.getConfigManager().getWebhookUrl();
-        if (webhookUrl == null || webhookUrl.isEmpty()) {
-            plugin.getLogger().warning(plugin.getConfigManager().getMessage("errors.webhook-not-set"));
+        long now = System.currentTimeMillis();
+        if (now < rateLimitedUntilMs) {
+            suppressedErrorCount.incrementAndGet();
             return;
         }
+
+        String webhookUrl = plugin.getConfigManager().getWebhookUrl().trim();
 
         try {
             URL url = URI.create(webhookUrl).toURL();
@@ -396,6 +456,8 @@ public final class DiscordManager {
 
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("User-Agent", "AdminWatchdog-Plugin/1.0");
 
@@ -405,10 +467,18 @@ public final class DiscordManager {
             }
 
             int responseCode = connection.getResponseCode();
+            if (responseCode == 429) {
+                long retryAfterMs = parseRetryAfterMs(connection.getHeaderField("Retry-After"));
+                rateLimitedUntilMs = System.currentTimeMillis() + retryAfterMs;
+                logThrottledWarning(plugin.getConfigManager().getMessage("errors.webhook-failed", "%code%", "429")
+                        + " (backing off for " + (retryAfterMs / 1000L) + "s)");
+                return;
+            }
+
             if (responseCode != 204 && responseCode != 200) {
                 String errorMessage = plugin.getConfigManager().getMessage("errors.webhook-failed", "%code%",
                         String.valueOf(responseCode));
-                plugin.getLogger().warning(errorMessage);
+                logThrottledWarning(errorMessage);
 
                 if (plugin.getConfigManager().isDebugEnabled()) {
                     plugin.getLogger().warning("Failed JSON payload: " + jsonPayload);
@@ -416,11 +486,39 @@ public final class DiscordManager {
             }
 
         } catch (Exception e) {
-            plugin.getLogger().warning("Error sending Discord webhook: " + e.getMessage());
+            logThrottledWarning("Error sending Discord webhook: " + e.getMessage());
             if (plugin.getConfigManager().isDebugEnabled()) {
                 e.printStackTrace();
                 plugin.getLogger().warning("Failed JSON payload: " + jsonPayload);
             }
+        }
+    }
+
+    private long parseRetryAfterMs(String retryAfterHeader) {
+        if (retryAfterHeader != null && !retryAfterHeader.isEmpty()) {
+            try {
+                double seconds = Double.parseDouble(retryAfterHeader.trim());
+                if (seconds > 0) {
+                    return Math.min(60_000L, (long) Math.ceil(seconds * 1000.0));
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return 5_000L;
+    }
+
+    private void logThrottledWarning(String message) {
+        long now = System.currentTimeMillis();
+        if (now - lastErrorLogTimeMs >= ERROR_LOG_THROTTLE_MS) {
+            lastErrorLogTimeMs = now;
+            int suppressed = suppressedErrorCount.getAndSet(0);
+            if (suppressed > 0) {
+                plugin.getLogger().warning(message + " (" + suppressed + " similar webhook errors suppressed)");
+            } else {
+                plugin.getLogger().warning(message);
+            }
+        } else {
+            suppressedErrorCount.incrementAndGet();
         }
     }
 

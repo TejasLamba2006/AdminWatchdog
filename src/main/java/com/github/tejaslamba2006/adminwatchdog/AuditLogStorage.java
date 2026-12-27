@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 public final class AuditLogStorage {
 
     private final AdminWatchdog plugin;
+    private final File logFile;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "AdminWatchdog-AuditLog");
         thread.setDaemon(true);
@@ -29,8 +30,28 @@ public final class AuditLogStorage {
 
     public AuditLogStorage(AdminWatchdog plugin) {
         this.plugin = plugin;
+        File dataFolder = plugin.getDataFolder();
+        if (!dataFolder.exists()) {
+            dataFolder.mkdirs();
+        }
+        this.logFile = new File(dataFolder, "commands.log");
         executor.execute(this::open);
         startRetentionTask();
+    }
+
+    public void writeFileLog(String logEntry) {
+        if (!plugin.getConfigManager().isFileLoggingEnabled()) {
+            return;
+        }
+        executor.execute(() -> {
+            try (java.io.FileWriter writer = new java.io.FileWriter(logFile, true)) {
+                writer.write(logEntry + System.lineSeparator());
+            } catch (java.io.IOException e) {
+                if (plugin.getConfigManager().isDebugEnabled()) {
+                    e.printStackTrace();
+                }
+            }
+        });
     }
 
     private void open() {

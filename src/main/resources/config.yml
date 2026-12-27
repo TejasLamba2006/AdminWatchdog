@@ -5,6 +5,13 @@ discord:
   webhook-url: ""
   enabled: true
 
+  # Batch plain-text webhook messages to avoid Discord HTTP 429 rate limits
+  batching:
+    enabled: true
+    interval-ms: 1000
+    max-messages: 10
+    max-combined-length: 1800
+
   # Rich embed settings for creative inventory
   embeds:
     enabled: true
@@ -197,4 +204,4 @@ general:
   time-format: "yyyy-MM-dd HH:mm:ss"
 
 # Don't change this unless you know what you're doing
-config-version: 2
+config-version: 6

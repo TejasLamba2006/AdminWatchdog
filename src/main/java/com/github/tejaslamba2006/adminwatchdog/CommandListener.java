@@ -15,15 +15,11 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.inventory.ItemStack;
 
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -34,7 +30,6 @@ public class CommandListener implements Listener {
     private static final String COMMAND_PLACEHOLDER = ConfigManager.COMMAND_PLACEHOLDER;
     private static final String PLUGIN_PLACEHOLDER = "%plugin%";
 
-    private final File logFile;
     private final AdminWatchdog plugin;
 
     private final Map<UUID, DroppedItemInfo> trackedCreativeDrops = new ConcurrentHashMap<>();
@@ -42,23 +37,6 @@ public class CommandListener implements Listener {
 
     public CommandListener(AdminWatchdog plugin) {
         this.plugin = plugin;
-        File dataFolder = plugin.getDataFolder();
-        if (!dataFolder.exists()) {
-            dataFolder.mkdirs();
-        }
-
-        logFile = new File(dataFolder, "commands.log");
-        try {
-            if (!logFile.exists()) {
-                boolean created = logFile.createNewFile();
-                if (!created) {
-                    plugin.getLogger().warning(plugin.getConfigManager().getMessage("errors.log-file-creation-failed"));
-                }
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-
         startDropCleanupTask();
     }
 
@@ -72,6 +50,18 @@ public class CommandListener implements Listener {
                     int trackingDuration = plugin.getConfigManager().getCreativeItemDropTrackingDuration();
                     long expiryTime = TimeUnit.SECONDS.toMillis(trackingDuration);
                     trackedCreativeDrops.entrySet().removeIf(entry -> (now - entry.getValue().dropTime()) > expiryTime);
+
+                    long windowMillis = TimeUnit.SECONDS
+                            .toMillis(plugin.getConfigManager().getCustomResponseRateLimitWindowSeconds());
+                    customResponseTriggerTimes.entrySet().removeIf(entry -> {
+                        Deque<Long> timestamps = entry.getValue();
+                        synchronized (timestamps) {
+                            while (!timestamps.isEmpty() && now - timestamps.peekFirst() > windowMillis) {
+                                timestamps.pollFirst();
+                            }
+                            return timestamps.isEmpty();
+                        }
+                    });
                 },
                 60_000L, 60_000L, TimeUnit.MILLISECONDS);
     }
@@ -494,15 +484,7 @@ public class CommandListener implements Listener {
     }
 
     private void writeToLogFile(String logEntry) {
-        CompletableFuture.runAsync(() -> {
-            try (FileWriter writer = new FileWriter(logFile, true)) {
-                writer.write(logEntry + System.lineSeparator());
-            } catch (IOException e) {
-                if (plugin.getConfigManager().isDebugEnabled()) {
-                    e.printStackTrace();
-                }
-            }
-        });
+        plugin.getAuditLogStorage().writeFileLog(logEntry);
     }
 
     /**

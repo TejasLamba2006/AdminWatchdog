@@ -53,6 +53,7 @@ public final class Commands implements TabExecutor {
 
                 try {
                     plugin.getConfigManager().reloadConfigs();
+                    plugin.getDiscordManager().reload();
                     sender.sendMessage(plugin.getConfigManager().getMessageComponent("commands.reload-success"));
                 } catch (Exception e) {
                     sender.sendMessage(plugin.getConfigManager().getMessageComponent("commands.reload-failed"));

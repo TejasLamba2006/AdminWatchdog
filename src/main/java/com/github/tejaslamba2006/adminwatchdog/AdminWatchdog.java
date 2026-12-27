@@ -20,7 +20,6 @@ public final class AdminWatchdog extends JavaPlugin {
     public void onEnable() {
         try {
             saveDefaultConfig();
-            saveResource("messages.yml", false);
 
             instance = this;
             configManager = new ConfigManager(this);

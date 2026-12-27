@@ -4,11 +4,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
-import java.util.concurrent.CompletableFuture;
-
 /**
  * Logs vanish state changes with the actual on/off state (not just "used /vanish").
  * Two nested listeners so each event class only loads when its integration is
@@ -18,11 +13,9 @@ import java.util.concurrent.CompletableFuture;
 public final class VanishListener {
 
     private final AdminWatchdog plugin;
-    private final File logFile;
 
     public VanishListener(AdminWatchdog plugin) {
         this.plugin = plugin;
-        this.logFile = new File(plugin.getDataFolder(), "commands.log");
     }
 
     private void logVanishChange(String playerName, boolean vanishing, String cause, String providerName) {
@@ -42,22 +35,8 @@ public final class VanishListener {
 
         plugin.getDiscordManager().sendVanishChange(playerName, state, cause, providerName);
 
-        if (plugin.getConfigManager().isFileLoggingEnabled()) {
-            writeToLogFile(logEntry);
-        }
+        plugin.getAuditLogStorage().writeFileLog(logEntry);
         plugin.getAuditLogStorage().record("vanish-change", playerName, logEntry);
-    }
-
-    private void writeToLogFile(String logEntry) {
-        CompletableFuture.runAsync(() -> {
-            try (FileWriter writer = new FileWriter(logFile, true)) {
-                writer.write(logEntry + System.lineSeparator());
-            } catch (IOException e) {
-                if (plugin.getConfigManager().isDebugEnabled()) {
-                    e.printStackTrace();
-                }
-            }
-        });
     }
 
     /** Handles SuperVanish / PremiumVanish (both fire the same API event). */
