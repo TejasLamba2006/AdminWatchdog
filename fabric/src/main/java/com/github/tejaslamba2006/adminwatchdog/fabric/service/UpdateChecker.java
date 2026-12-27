@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit;
 public final class UpdateChecker {
 
     private static final String MODRINTH_PROJECT_SLUG = "adminwatchdog";
-    private static final String MODRINTH_API_URL = "https://api.modrinth.com/v2/project/%s/version";
+    // Filtered: the project also hosts the Paper plugin and one Fabric jar per Minecraft version.
+    private static final String MODRINTH_API_URL = "https://api.modrinth.com/v2/project/%s/version?loaders=%%5B%%22fabric%%22%%5D&game_versions=%%5B%%22%s%%22%%5D";
     private static final String MODRINTH_VERSION_PAGE_URL = "https://modrinth.com/mod/%s/version/%s";
     private static final long STARTUP_DELAY_MS = 5000L;
     private static final int CONNECTION_TIMEOUT = 5000;
@@ -132,7 +133,8 @@ public final class UpdateChecker {
 
     private UpdateResult performUpdateCheck() throws IOException {
         String projectSlug = MODRINTH_PROJECT_SLUG;
-        String apiUrl = String.format(MODRINTH_API_URL, projectSlug);
+        String minecraftVersion = currentVersion.substring(currentVersion.indexOf("+mc") + 3);
+        String apiUrl = String.format(MODRINTH_API_URL, projectSlug, minecraftVersion);
 
         URL url = URI.create(apiUrl).toURL();
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
@@ -201,8 +203,8 @@ public final class UpdateChecker {
      */
     private boolean isNewerVersion(String current, String latest) {
         try {
-            String[] currentParts = current.split("\\.");
-            String[] latestParts = latest.split("\\.");
+            String[] currentParts = current.split("\\+")[0].split("\\.");
+            String[] latestParts = latest.split("\\+")[0].split("\\.");
 
             int maxLength = Math.max(currentParts.length, latestParts.length);
 

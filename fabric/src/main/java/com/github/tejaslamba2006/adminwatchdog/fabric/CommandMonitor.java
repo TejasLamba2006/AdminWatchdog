@@ -446,6 +446,11 @@ public final class CommandMonitor {
         if (!config.isCreativeInventoryMonitoringEnabled() || !player.hasInfiniteMaterials() || item.isEmpty()) {
             return;
         }
+        // The client re-sends every filled slot when the creative inventory opens; only real changes count (Paper does the same).
+        if (slot >= 0 && slot < player.inventoryMenu.slots.size()
+                && ItemStack.matches(player.inventoryMenu.getSlot(slot).getItem(), item)) {
+            return;
+        }
         if (!shouldMonitorCreativeInventory(player)) {
             return;
         }

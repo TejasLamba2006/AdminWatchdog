@@ -2,12 +2,14 @@ package com.github.tejaslamba2006.adminwatchdog.fabric.gametest;
 
 import com.github.tejaslamba2006.adminwatchdog.fabric.AdminWatchdogMod;
 import com.github.tejaslamba2006.adminwatchdog.fabric.service.AuditLogStorage;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.sun.net.httpserver.HttpServer;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.entity.FakePlayer;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -76,6 +78,53 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
         ctx.waitTicks(20);
         check(count(audit, name, "gamemode-change") == before, "re-selecting the same gamemode was logged again");
 
+        // Opening the creative inventory and picking an item make the client re-send slots that did not change.
+        server.runCommand("give " + name + " minecraft:cobblestone 64");
+        server.runCommand("give " + name + " minecraft:torch 12");
+        server.runCommand("give " + name + " minecraft:iron_sword");
+        ctx.waitTicks(20);
+        ctx.getInput().pressKey(o -> o.keyInventory);
+        ctx.waitFor(mc -> mc.gui.screen() instanceof CreativeModeInventoryScreen);
+        ctx.waitTicks(20);
+        conn.waitForServerboundPackets();
+        ctx.waitTicks(10);
+        int opened = count(audit, name, "creative-inventory");
+        check(opened == 0, "opening the creative inventory logged " + opened + " entries, expected 0");
+
+        // Hover the first palette item (GUI is 195x136, first slot at 9,18) and press hotbar key 5.
+        double[] cursor = ctx.computeOnClient(mc -> {
+            double scale = mc.getWindow().getGuiScale();
+            return new double[] {((mc.gui.screen().width - 195) / 2 + 17) * scale, ((mc.gui.screen().height - 136) / 2 + 26) * scale};
+        });
+        ctx.getInput().setCursorPos(cursor[0], cursor[1]);
+        ctx.waitTicks(5);
+        ctx.getInput().pressKey(o -> o.keyHotbarSlots[4]);
+        ctx.waitTicks(20);
+        conn.waitForServerboundPackets();
+        ctx.waitTicks(10);
+        List<String> picked = audit.getRecentEntries(name, 50).get().stream()
+                .filter(e -> e.type().equals("creative-inventory")).map(AuditLogStorage.Entry::detail).toList();
+        System.out.println("AWTEST picked=" + picked);
+        check(picked.size() - opened == 1, "picking one item logged " + (picked.size() - opened) + " entries, expected 1");
+
+        // Same with the mouse: click the palette item, then the 7th hotbar slot (at 117,112).
+        double[] hotbar = ctx.computeOnClient(mc -> {
+            double scale = mc.getWindow().getGuiScale();
+            return new double[] {((mc.gui.screen().width - 195) / 2 + 125) * scale, ((mc.gui.screen().height - 136) / 2 + 120) * scale};
+        });
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(5);
+        ctx.getInput().setCursorPos(hotbar[0], hotbar[1]);
+        ctx.waitTicks(5);
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(20);
+        conn.waitForServerboundPackets();
+        ctx.waitTicks(10);
+        int clicked = count(audit, name, "creative-inventory") - picked.size();
+        check(clicked == 1, "placing one item with the mouse logged " + clicked + " entries, expected 1");
+        ctx.setScreen(() -> null);
+        ctx.waitTicks(5);
+
         // 3. take from creative menu (slot 36 = first hotbar slot) -> creative-inventory
         ctx.runOnClient(mc -> mc.gameMode.handleCreativeModeItemAdd(new ItemStack(Items.DIAMOND_SWORD), 36));
         conn.waitForServerboundPackets();
@@ -108,7 +157,7 @@ public class CreativeEventsGameTest implements FabricClientGameTest {
         List<AuditLogStorage.Entry> all = audit.getRecentEntries(name, 50).get();
         System.out.println("AWTEST entries=" + all.stream().map(e -> e.type() + ":" + e.detail()).collect(Collectors.joining(" || ")));
         check(count(all, "gamemode-change") == 1, "expected exactly 1 gamemode-change, got " + count(all, "gamemode-change"));
-        check(count(all, "creative-inventory") == 2, "expected 2 creative-inventory entries (take + drop), got " + count(all, "creative-inventory"));
+        check(count(all, "creative-inventory") == 4, "expected 4 creative-inventory entries (key pick + mouse pick + take + drop), got " + count(all, "creative-inventory"));
         check(all.stream().noneMatch(e -> e.detail().contains("Message not found")), "an audit entry used a missing message key");
         check(count(all, "creative-item-drop") == 1, "expected 1 creative-item-drop, got " + count(all, "creative-item-drop"));
         List<AuditLogStorage.Entry> pick = audit.getRecentEntries(pickerName.get(), 50).get();

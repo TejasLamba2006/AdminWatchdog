@@ -59,9 +59,9 @@ public class AdminWatchdogMod implements ModInitializer {
         try {
             this.server = server;
             var configDir = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID);
-            // "1.5.0+mc26.3" -> "1.5.0": the update checker compares against Modrinth plugin versions
+            // Full "1.5.0+mc26.3": the update checker needs the Minecraft part to find the matching jar.
             String version = FabricLoader.getInstance().getModContainer(MOD_ID)
-                    .map(c -> c.getMetadata().getVersion().getFriendlyString().split("\\+")[0])
+                    .map(c -> c.getMetadata().getVersion().getFriendlyString())
                     .orElse("unknown");
 
             configManager = new ConfigManager(configDir, LOGGER, version, this::canonicalCommandName);

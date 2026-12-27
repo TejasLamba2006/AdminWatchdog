@@ -2,6 +2,15 @@
 
 All notable changes to AdminWatchdog will be documented in this file.
 
+## [1.5.1] - 2026-12-27
+
+Fabric only; the Paper plugin stays at 1.5.0.
+
+### Fixed
+
+- **Fabric: whole inventory logged as "placed" in creative** - opening the creative inventory makes the vanilla client re-send every filled slot (`CreativeInventoryListener#slotChanged`), and `CommandMonitor#handleCreativeSlot` logged each packet. Packets whose stack already matches the slot (`ItemStack.matches`) are now ignored. The Paper plugin is not affected; CraftBukkit skips unchanged slots before firing `InventoryCreativeEvent`.
+- **Fabric: false "update available" notice** - `UpdateChecker` took the newest Modrinth version of any loader and Minecraft version, and `isNewerVersion` failed to parse the `+mc<version>` suffix and reported it as newer. The API query is now filtered by `fabric` and the jar's Minecraft version, and the suffix is ignored when comparing. `/adminwatchdog version` now shows the full version, e.g. `1.5.1+mc26.3`.
+
 ## [1.5.0] - 2026-12-18
 
 ### Changed
