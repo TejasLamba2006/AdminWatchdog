@@ -106,8 +106,10 @@ Use an installed `gradle` (9.8.2 works): there is no wrapper, although a comment
 - `pom.xml`, `src/main/resources/plugin.yml` (commands, permission tree, soft dependencies).
 - `src/main/resources/{config,messages}.yml` and their copies in `fabric/src/main/resources/`.
 - `fabric/build.gradle`, `fabric/gradle.properties`, `fabric/src/main/resources/{fabric.mod.json,adminwatchdog.mixins.json}`.
-- `CHANGELOG.md`: technical (class names, root cause). `modrinith.md` (sic): plain-language Modrinth page copy, currently behind the released version.
-- `README.md` still claims a Guava cache, GitHub update polling, and Minecraft 1.20+; trust the code.
+- `CHANGELOG.md`: technical (class names, root cause).
+- `modrinith.md` (sic): the exact Modrinth project description, in plain language. After editing it, paste it into the project's description settings.
+- `README.md` and `modrinith.md` both list supported versions, defaults, and permissions. Update them when those change. The version numbers in the image at the top of `modrinith.md` are part of the picture.
+- `CLAUDE.md` only imports this file.
 
 ## Runtime/Tooling Preferences
 - Java 25, Maven for the plugin, Gradle for the mod. Do not merge the builds.
@@ -117,7 +119,7 @@ Use an installed `gradle` (9.8.2 works): there is no wrapper, although a comment
 
 **Release**
 1. Bump the version: plugin in `pom.xml` and `src/main/resources/plugin.yml`, mod in `mod_version` in `fabric/gradle.properties`. Either can be released alone. Both share one Modrinth project, and `UpdateChecker` in 1.5.0 and older takes the newest `release` of any loader. When releasing both, publish the Paper jar last, so those servers are pointed at a Paper file.
-2. Update `CHANGELOG.md`.
+2. Update `CHANGELOG.md`, and the version tables in `README.md` and `modrinith.md`.
 3. Commit, and check that `git status --short src fabric pom.xml` lists no source changes, so the published jars can be rebuilt from git.
 4. Build the plugin jar and one Fabric jar per Minecraft version.
 

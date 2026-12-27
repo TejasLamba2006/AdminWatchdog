@@ -1,282 +1,172 @@
 # AdminWatchdog
 
-![alt text](logo.png)
+![AdminWatchdog logo](logo.png)
 <div align="center">
 
 ![License](https://img.shields.io/badge/License-Proprietary-red?style=for-the-badge)
-![Java](https://img.shields.io/badge/Java-21+-orange?style=for-the-badge&logo=java)
-![Minecraft](https://img.shields.io/badge/Minecraft-1.20+-green?style=for-the-badge&logo=minecraft)
-![Downloads](https://img.shields.io/github/downloads/tejaslamba2006/AdminWatchdog/total?style=for-the-badge)
+![Java](https://img.shields.io/badge/Java-25+-orange?style=for-the-badge&logo=java)
+![Minecraft](https://img.shields.io/badge/Minecraft-26.2_to_26.4-green?style=for-the-badge&logo=minecraft)
+![Downloads](https://img.shields.io/modrinth/dt/adminwatchdog?style=for-the-badge&logo=modrinth)
 ![Stars](https://img.shields.io/github/stars/tejaslamba2006/AdminWatchdog?style=for-the-badge)
 ![Sponsor](https://img.shields.io/github/sponsors/TejasLamba2006?style=for-the-badge&logo=github&logoColor=white)
 
-**Monitor admin actions and send notifications to Discord**
+**See what your staff do, in Discord and in game**
 
-[Download](https://modrinth.com/plugin/adminwatchdog) | [Documentation](#features) | [Issues](https://github.com/tejaslamba2006/AdminWatchdog/issues)
+[Download](https://modrinth.com/plugin/adminwatchdog/versions) | [Changelog](CHANGELOG.md) | [Issues](https://github.com/tejaslamba2006/AdminWatchdog/issues)
 
 </div>
 
 ---
 
-## Overview
+AdminWatchdog reports what admins do on a Minecraft server to a Discord webhook: commands, gamemode changes, creative inventory items and vanish toggles. It also stores each action in a local database, so `/adminwatchdog history <player>` can show what someone did last week.
 
-AdminWatchdog monitors administrative actions on Minecraft servers and posts notifications to Discord webhooks. You can set up permission-based monitoring, match commands with wildcard patterns, and everything runs asynchronously so it won't slow down your server.
+It runs as a plugin on Paper, Folia and Purpur, and as a server-side mod on Fabric.
 
-### Core features
+## Supported versions
 
-- **Discord webhook integration** - Sends async HTTP POST requests to Discord with embeds
-- **Pattern-based command matching** - Use wildcards to match specific commands (like `lp user * permission set *`)
-- **Permission-driven monitoring** - Choose who to monitor based on OP status or permissions
-- **Creative inventory tracking** - Logs ItemStacks with Guava-cached item metadata
-- **Bypass system** - Give trusted admins bypass permissions
-- **Async I/O** - Non-blocking file logging and webhook dispatch with CompletableFuture
-
-## Architecture
-
-```
-AdminWatchdog
-├── CommandListener      # Event handlers for PlayerCommandPreprocessEvent, ServerCommandEvent, etc.
-├── ConfigManager        # YAML config with wildcard pattern matching
-├── DiscordManager       # Async webhook dispatch with embed builder
-├── MinecraftApiHelper   # Guava-cached item data (512-entry LRU, 30-min TTL)
-└── UpdateChecker        # GitHub API polling for version checks
-```
-
-## Screenshots
-
-### Discord webhook output
-
-**Creative inventory embed**
-
-<img width="421" height="433" alt="image" src="https://github.com/user-attachments/assets/86ed1745-3765-43f7-b030-d618a49c4d44" />
-
-**Command logging**
-
-<img width="993" height="150" alt="image" src="https://github.com/user-attachments/assets/31d78544-8499-4ab1-89ea-0edcb153023a" />
-
-**Custom response triggers**
-
-<img width="806" height="70" alt="image" src="https://github.com/user-attachments/assets/e64af8ac-be4c-403a-b376-a0694cce6191" />
-
-**Gamemode change events**
-
-<img width="641" height="144" alt="image" src="https://github.com/user-attachments/assets/de961a9e-2f48-41a2-b208-d2fe41ddab50" />
-
-## Features
-
-### Discord integration
-
-- Webhook POST with JSON payload
-- Rich embeds with thumbnails, fields, and color coding
-- Role/user mention parsing (`<@&ROLE_ID>`, `<@USER_ID>`)
-- Auto-retry async dispatch
-
-### Monitoring subsystems
-
-| Subsystem | Event source | Configurable |
-|-----------|--------------|--------------|
-| Command monitoring | `PlayerCommandPreprocessEvent` | Yes |
-| Console monitoring | `ServerCommandEvent` | Yes |
-| Creative inventory | `InventoryCreativeEvent` | Yes |
-| Gamemode changes | `PlayerGameModeChangeEvent` | Yes |
-| Custom responses | Pattern-matched commands | Yes |
-
-### Wildcard pattern matching
-
-The custom-responses system supports three matching modes:
-
-1. **Exact match** - `ban` matches `/ban`
-2. **Prefix match** - `lp user` matches `/lp user Steve permission set fly`
-3. **Wildcard match** - `lp user * permission set *` where `*` matches any single argument
-
-Patterns are evaluated by specificity: exact > wildcard > prefix.
-
-### Bypass permissions
-
-Players with bypass permissions won't get logged:
-
-| Permission | Scope |
-|------------|-------|
-| `adminwatchdog.bypass.commands` | Command logging |
-| `adminwatchdog.bypass.creative` | Creative inventory |
-| `adminwatchdog.bypass.customresponses` | Custom response triggers |
-| `adminwatchdog.bypass.gamemode` | Gamemode change logging |
+| Server | Minecraft | Java | Download |
+|--------|-----------|------|----------|
+| Paper, Purpur | 26.2 to 26.4.1 | 25 | `1.5.1` |
+| Folia | 26.2, 26.3 | 25 | `1.5.1` |
+| Fabric | 26.3, 26.4, 26.4.1 | 25 | `1.5.1+mc<your Minecraft version>` |
+| Paper, Folia, Purpur, Spigot | 1.21 to 26.1.2 | 21 | `1.4.5` |
 
 ## Installation
 
-```bash
-# Download JAR from releases
-wget https://github.com/tejaslamba2006/AdminWatchdog/releases/latest/download/AdminWatchdog.jar
+1. Download the file for your server from [Modrinth](https://modrinth.com/plugin/adminwatchdog/versions).
+2. Put it in `plugins/` on Paper, Folia or Purpur. On Fabric, put it in `mods/` together with [Fabric API](https://modrinth.com/mod/fabric-api). Players do not need to install anything.
+3. Start the server once to create the config.
+4. In Discord, open the channel settings, go to Integrations, then Webhooks, and create a webhook.
+5. Paste its URL into `discord.webhook-url` in `config.yml`, then run `/adminwatchdog reload`.
 
-# Put it in your plugins directory
-mv AdminWatchdog.jar /path/to/server/plugins/
+The config is in `plugins/AdminWatchdog/` on Paper, Folia and Purpur, and in `config/adminwatchdog/` on Fabric.
 
-# Restart server to generate config
-```
+## What gets monitored
 
-## Configuration
+| Action | Default | Setting under `monitoring` |
+|--------|---------|----------------------------|
+| Player commands | on, for ops and players with a monitored permission | `ops`, `permissions`, `all-commands` |
+| Console commands | on | `console` |
+| WorldEdit `//` commands | on, for everyone | `worldedit-commands` |
+| Every command of a chosen plugin | off | `by-plugin` |
+| Gamemode changes | on | `gamemode-changes` |
+| Items taken from or placed with the creative inventory | on | `creative-inventory` |
+| Creative items dropped, and who picks them up | off | `creative-item-drops` |
+| Vanish on and off (SuperVanish, PremiumVanish, EssentialsX) | on | `vanish-changes` |
 
-### config.yml
+Commands in `command-blacklist` are never logged. `login`, `register`, `password` and `2fa` are listed by default. Add any other command that takes a password.
+
+### Fabric differences
+
+- There is no vanish tracking.
+- `by-plugin` only matches commands typed with their mod ID, such as `modid:command`.
+- Permission nodes need a permissions mod that supports the Fabric permission API. Without one, ops can use every command and nobody is exempt from monitoring.
+
+## Screenshots
+
+**Creative inventory**
+
+<img width="421" height="433" alt="Discord embed showing the player, item, amount and material of a creative inventory action" src="https://github.com/user-attachments/assets/86ed1745-3765-43f7-b030-d618a49c4d44" />
+
+**Commands**
+
+<img width="993" height="150" alt="Discord messages listing commands run by the console and by a player" src="https://github.com/user-attachments/assets/31d78544-8499-4ab1-89ea-0edcb153023a" />
+
+**Custom alerts**
+
+<img width="806" height="70" alt="Discord message from a custom alert for the ban command" src="https://github.com/user-attachments/assets/e64af8ac-be4c-403a-b376-a0694cce6191" />
+
+**Gamemode changes**
+
+<img width="641" height="144" alt="Discord messages showing a player switching between creative and spectator" src="https://github.com/user-attachments/assets/de961a9e-2f48-41a2-b208-d2fe41ddab50" />
+
+## Custom alerts
+
+A custom alert sends your own message when a monitored player or the console runs a matching command.
 
 ```yaml
-discord:
-  webhook-url: "https://discord.com/api/webhooks/..."
-  enabled: true
-  embeds:
-    enabled: true
-    creative-inventory: true
-    color: "#00d4aa"
-
-# Pattern-based command responses
-# Supports wildcards: * matches any single argument
 custom-responses:
   enabled: true
-  # Basic command matching
-  ban: "ADMIN ACTION - %player% used ban at %time%"
-  op: "CRITICAL - %player% used OP command! <@&ROLE_ID> at %time%"
-  
-  # Subcommand matching
-  "lp user": "LUCKPERMS - %player% modified user at %time%"
-  
-  # Wildcard patterns
-  "lp user * permission set *": "PERMISSION GRANT - %player%: %command% at %time%"
-  "lp user * parent add *": "RANK CHANGE - %player%: %command% at %time%"
-
-monitoring:
-  ops: true
-  console: true
-  gamemode-changes: true
-  permissions:
-    enabled: true
-    list:
-      - "adminwatchdog.monitor"
-      - "minecraft.command.*"
-  creative-inventory:
-    enabled: true
-    ops-only: false
-    permissions-only: false
-    detailed-logging: true
-  command-blacklist:
-    enabled: true
-    commands:
-      - "login"
-      - "register"
-      - "password"
+  player:
+    ban: "**BAN** %player% ran %command% at %time%"
+    op: "**OP** %player% used /op <@&YOUR_ROLE_ID>"
+    "lp user * permission set *": "**PERMISSION** %player%: %command%"
+    "give * * >=5": "**LARGE GIVE** %player%: %command%"
+  console:
+    stop: "**SHUTDOWN** %sender% stopped the server at %time%"
 ```
 
-### Placeholder reference
+- `ban` matches `/ban` with anything after it.
+- `*` matches one argument.
+- `>`, `<`, `>=`, `<=` and `==` compare a number.
+- If several patterns match, the one with the most words wins.
+- Aliases match too, so a pattern for `luckperms` also catches `/lp`.
 
-| Placeholder | Context | Description |
-|-------------|---------|-------------|
-| `%player%` | Player commands | Player name |
-| `%sender%` | Console commands | Sender name |
-| `%command%` | All | Full command string |
-| `%time%` | All | Formatted timestamp |
+| Placeholder | Value |
+|-------------|-------|
+| `%player%` | Player name, in `player` alerts |
+| `%sender%` | Sender name, in `console` alerts |
+| `%command%` | The full command |
+| `%time%` | Time of the command |
+
+Use `<@&ROLE_ID>` to ping a role and `<@USER_ID>` to ping a user. Each sender can trigger 5 alerts per 60 seconds by default. Change this under `custom-responses.rate-limit`.
 
 ## Commands
 
+`/aw` and `/awdog` work in place of `/adminwatchdog`.
+
 | Command | Permission | Description |
 |---------|------------|-------------|
-| `/adminwatchdog version` | `adminwatchdog.use` | Display version info |
-| `/adminwatchdog reload` | `adminwatchdog.reload` | Hot-reload configuration |
-| `/adminwatchdog update` | `adminwatchdog.update.check` | Query GitHub API for updates |
-
-Aliases: `aw`, `awdog`
+| `/adminwatchdog version` | none | Show the installed version |
+| `/adminwatchdog reload` | `adminwatchdog.reload` | Reload `config.yml` and `messages.yml` |
+| `/adminwatchdog update` | `adminwatchdog.update.check` | Check Modrinth for a new version |
+| `/adminwatchdog history <player> [limit]` | `adminwatchdog.history` | Show a player's recent actions, 10 by default and 50 at most |
 
 ## Permissions
 
 | Permission | Default | Description |
 |------------|---------|-------------|
-| `adminwatchdog.use` | true | Base command access |
-| `adminwatchdog.reload` | op | Configuration reload |
-| `adminwatchdog.monitor` | op | Subject to monitoring |
-| `adminwatchdog.update.check` | op | Manual update checks |
-| `adminwatchdog.update.notify` | op | Update notifications |
-| `adminwatchdog.bypass.*` | false | All bypass permissions |
-| `adminwatchdog.bypass.commands` | false | Bypass command monitoring |
-| `adminwatchdog.bypass.creative` | false | Bypass creative monitoring |
-| `adminwatchdog.bypass.customresponses` | false | Bypass custom responses |
-| `adminwatchdog.bypass.gamemode` | false | Bypass gamemode monitoring |
+| `adminwatchdog.reload` | op | Reload the config |
+| `adminwatchdog.history` | op | View player history |
+| `adminwatchdog.update.check` | op | Check for updates |
+| `adminwatchdog.update.notify` | op | Get a message in game when an update is available |
+| `adminwatchdog.monitor` | op | Players with this are monitored |
+| `adminwatchdog.bypass.commands` | nobody | Commands are not logged |
+| `adminwatchdog.bypass.creative` | nobody | Creative inventory actions and drops are not logged |
+| `adminwatchdog.bypass.customresponses` | nobody | Custom alerts are not triggered |
+| `adminwatchdog.bypass.gamemode` | nobody | Gamemode changes are not logged |
+
+On Paper, Folia and Purpur, `adminwatchdog.bypass.*` grants all four bypass permissions.
+
+## Stored data
+
+Actions are saved in `adminwatchdog.db`, an SQLite file next to the config, and in daily `commands-<date>.log` files. Database entries are deleted after 30 days by default. Set `logging.database-retention-days` to `0` to keep them.
+
+The server contacts your Discord webhook, and Modrinth for the update check. The Paper plugin also sends anonymous usage statistics to [bStats](https://bstats.org/plugin/bukkit/AdminWatchdog/29010). Turn these off with `update-checker.enabled: false` and in `plugins/bStats/config.yml`.
+
+Webhook requests, file writes and database access all run outside the server's main thread.
 
 ## Building from source
 
-### Requirements
-
-- JDK 25+ (required by Minecraft 26.x)
-- Maven 3.9+
-- Paper API 26.2+ (Paper/Folia; tested on Paper 26.2, 26.3, 26.4.1 and Folia 26.2, 26.3)
-
-### Build
+Both builds need JDK 25.
 
 ```bash
-git clone https://github.com/tejaslamba2006/AdminWatchdog.git
-cd AdminWatchdog
+# Paper, Folia and Purpur plugin: target/AdminWatchdog.jar
 mvn clean package
-# Output: target/AdminWatchdog.jar
-# Compile against another Paper build:
-mvn clean package -Dpaper.api.version=26.3.build.277-stable
+
+# Fabric mod: fabric/build/libs/
+cd fabric
+gradle build -Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.0+26.4.1
 ```
 
-### Dependencies
-
-```xml
-<dependencies>
-  <dependency>
-    <groupId>io.papermc.paper</groupId>
-    <artifactId>paper-api</artifactId>
-    <version>26.2.build.135-stable</version>
-    <scope>provided</scope>
-  </dependency>
-  <dependency>
-    <groupId>com.google.code.gson</groupId>
-    <artifactId>gson</artifactId>
-    <version>2.10.1</version>
-  </dependency>
-</dependencies>
-```
-
-## Performance notes
-
-- File logging uses `CompletableFuture.runAsync()` to avoid blocking the main thread
-- Discord webhooks dispatch asynchronously
-- Item metadata cached with Guava `Cache<Material, ItemData>` (512 entries, 30-min TTL)
-- Pattern matching uses compiled regex with caching for repeated evaluations
+There is no Gradle wrapper, so install Gradle 9.8 or newer. Build one Fabric jar per Minecraft version.
 
 ## Contributing
 
-This project uses a proprietary license. Code contributions are not accepted.
+Bug reports, feature requests and documentation fixes are welcome as [issues](https://github.com/tejaslamba2006/AdminWatchdog/issues). Pull requests with code changes are not accepted because of the license.
 
-**Accepted contributions:**
-
-- Bug reports via GitHub Issues
-- Feature requests with detailed use cases
-- Documentation improvements via issues
-
-**Not accepted:**
-
-- Pull requests with code changes
-- Forks intended for redistribution
-
-For licensing inquiries: [contact](https://github.com/TejasLamba2006)
-
-## Support
-
-1. Check existing [Issues](https://github.com/tejaslamba2006/AdminWatchdog/issues)
-2. Join [Discord](https://discord.gg/msEkYDWpXM)
-3. Open a new issue with reproduction steps
+For help, join the [Discord server](https://discord.gg/msEkYDWpXM).
 
 ## License
 
-Proprietary - see [LICENSE](LICENSE)
-
-- Source code viewing permitted
-- Modification, redistribution, derivative works prohibited
-- Commercial use of compiled plugin permitted
-
----
-
-<div align="center">
-
-[GitHub](https://github.com/TejasLamba2006/AdminWatchdog) | [Modrinth](https://modrinth.com/plugin/adminwatchdog) | [Discord](https://discord.gg/msEkYDWpXM)
-
-</div>
+AdminWatchdog is proprietary software. You can run it on any server, including commercial ones, and share the unmodified jar together with the license file. You can read the source code, but you cannot modify or reuse it. See [LICENSE](LICENSE) for the full terms.
