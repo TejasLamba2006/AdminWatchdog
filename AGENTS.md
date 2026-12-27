@@ -1,71 +1,150 @@
 # Repository Guidelines
 
 ## Project Overview
-AdminWatchdog: Paper/Folia plugin (Java 25, Maven, Paper API 26.2+; supported: Paper 26.2/26.3/26.4.x, Folia 26.2/26.3) that monitors admin actions (commands, gamemode changes, creative-inventory item taking/dropping, vanish toggles) and posts them to a Discord webhook. Also keeps a SQLite audit log queried via `/adminwatchdog history <player> [1-50]` and an optional `commands.log`. Proprietary license: no code PRs, no modification/redistribution (`LICENSE`, `README.md` "Contributing").
+AdminWatchdog reports Minecraft admin activity (commands, gamemode changes, creative-inventory takes/drops, vanish toggles) to a Discord webhook. It also keeps a SQLite audit log (`/adminwatchdog history <player> [limit]`, default 10, clamped to 1-50) and an optional `commands.log`.
+
+Two independent builds share behaviour but no code:
+
+| Build | Location | Tool | Targets |
+|---|---|---|---|
+| Paper/Folia plugin | repo root, `src/` | Maven | Paper 26.2, 26.3, 26.4.x; Folia 26.2, 26.3 |
+| Fabric server mod | `fabric/` | Gradle + Loom | Minecraft 26.3, 26.4.x |
+
+A behaviour change usually has to be made in both. License is proprietary: no source reuse or modification, compiled jar redistributable only unmodified with `LICENSE`; outside code PRs are not accepted.
 
 ## Architecture & Data Flow
-Single package `com.github.tejaslamba2006.adminwatchdog` under `src/main/java/`. No DI framework: `AdminWatchdog` (JavaPlugin) holds managers, exposes `getInstance()` + getters; classes reach each other via `plugin.getX()`.
+No DI framework. The entry class owns the managers and exposes getters; everything else reaches them through it (`plugin.getConfigManager()`, or `AdminWatchdogMod` statics on Fabric).
 
 ```
-Bukkit event -> CommandListener (gates: bypass perm, blacklist, monitoring rules, custom-response match)
-             -> DiscordManager (webhook, async)  + AuditLogStorage (file log + SQLite, async)
+Paper:  Bukkit event -> CommandListener --\
+Fabric: mixin -> static CommandMonitor ----> gates (ConfigManager) -> DiscordManager (webhook)
+                                                                   -> AuditLogStorage (SQLite + commands.log)
 ```
 
-- `AdminWatchdog` — `onEnable` order: `ConfigManager` -> `DiscordManager` -> `UpdateChecker` -> `AuditLogStorage`; registers listeners, `/adminwatchdog`, bStats (ID 29010). Any enable exception disables the plugin. `onDisable` stops `UpdateChecker`, then shuts down `DiscordManager` and `AuditLogStorage` (each owns its executor).
-- `CommandListener` — all event hooks + decisions. Creative drop->pickup correlation uses `Item.getUniqueId()` in a `ConcurrentHashMap`, cleaned every 60s by an async task (window: `creative-item-drops.tracking-duration`). Per-sender sliding-window rate limit on custom-response triggers.
-- `ConfigManager` — owns `config.yml`/`messages.yml`, config-version migration, command alias expansion (`getCommandVariants` via `Server.getCommandMap()`), custom-response matcher. Canonical placeholder constants (`%time%`, `%player%`, `%command%`, `%sender%`) are public statics here.
-- `DiscordManager` — webhook JSON (plain/embed), mentions, batching, 429 backoff.
-- `AuditLogStorage` — SQLite `adminwatchdog.db` table `audit_log(id, ts epoch-ms, player, type, detail)`, retention (default 30d, daily), `commands.log` appends.
-- `Commands` — `/adminwatchdog` (aliases `aw`, `awdog`): `version`, `reload`, `update`, `history`.
-- `UpdateChecker` — polls Modrinth `/v2/project/adminwatchdog/version`; no executor of its own.
-- `VanishListener` — vanish notifications; nested `SuperVanishHandler`/`EssentialsHandler`.
-- `MinecraftApiHelper` — final stateless static utility (item names/image URLs).
+Both construct `ConfigManager` -> `DiscordManager` -> `UpdateChecker` -> `AuditLogStorage`; later ones depend on earlier ones.
 
-## Fabric port (`fabric/`)
-Separate Gradle project, not part of the Maven build. Build: `cd fabric && gradle build [-Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.0+26.4.1]` (JDK 25, Gradle 9.8+, Loom `net.fabricmc.fabric-loom`, unobfuscated Mojang names, no refmap). Packages `...adminwatchdog.fabric` (`AdminWatchdogMod`, `CommandMonitor`, `AdminCommand`, `mixin/`) and `...fabric.service` (ports of `ConfigManager`, `DiscordManager`, `AuditLogStorage`, `UpdateChecker`, `MinecraftApiHelper`; no Bukkit types). Per-MC-version code lives in `fabric/src/mc26_3` and `fabric/src/mc26_4` (`CommandsMixin`, `CommandCompat`); add a new dir when a Minecraft update breaks a hook. Mixins use `defaultRequire: 1`; run a server with `-Dadminwatchdog.mixinAudit=true` to verify all hooks resolve. Entrypoint is `main` (`ModInitializer`), mod environment `server` (`*` under `-Pawtest`) — a `server`-key entrypoint would not run in the client gametest JVM. Keep Fabric `config.yml`/`messages.yml` keys aligned with Paper's. Real-client tests: `fabric/src/gametest/.../CreativeEventsGameTest.java`; run `gradle runClientGameTest -PnoXvfb -Pawtest -Pminecraft_version=<mc> -Pfabric_api_version=<api>` (opens a client window; `-Pawtest` loads the mod in the client JVM). With `AWTEST_EXTERNAL=host:port` it drives an already running Paper/Folia server instead (see CHANGELOG 1.5.0).
+**Gate order for player commands** (`CommandListener`):
+1. Custom response: needs no bypass permission and an eligible player (all-commands, op, or a monitored permission). If it matches and `suppress-normal-logging` is on, processing stops here.
+2. Blacklist.
+3. Normal monitoring: bypass permission, `//` WorldEdit, `monitoring.by-plugin`, all-commands, op, configured permissions.
+
+Console commands: console-monitoring switch, custom response, blacklist.
+
+### Paper plugin (`com.github.tejaslamba2006.adminwatchdog`)
+- `AdminWatchdog`: lifecycle, optional-integration probes, bStats. An exception in `onEnable` disables the plugin.
+- `CommandListener`: all event hooks. Creative drop-to-pickup tracking is keyed by `Item.getUniqueId()` and expires after `creative-item-drops.tracking-duration`; a pickup by the dropper is ignored.
+- `ConfigManager`: config and messages, migration, alias expansion, custom-response matcher, placeholder constants (`%time%`, `%player%`, `%command%`, `%sender%`).
+- `DiscordManager`: webhook JSON, mentions, batching, HTTP 429 backoff.
+- `AuditLogStorage`: table `audit_log(id, ts, player, type, detail)` in `adminwatchdog.db`, retention, `commands.log` appends.
+- `VanishListener`: SuperVanish/PremiumVanish and EssentialsX, in nested handler classes.
+- `UpdateChecker` (Modrinth API), `Commands`, `MinecraftApiHelper` (item names and image URLs).
+
+### Fabric mod (`...adminwatchdog.fabric`)
+- `AdminWatchdogMod` starts services at `SERVER_STARTING` and stops them at `SERVER_STOPPING`. `fabric.service` holds ports of the Paper managers plus `YamlConfig` and `MiniText` (a subset of MiniMessage). Config lives in `config/adminwatchdog/`.
+- Hooks: `CommandsMixin` (`performCommand`), `ServerPlayerMixin` (`setGameMode`, `drop`), `ServerGamePacketListenerImplMixin` (`handleSetCreativeModeSlot`), `ItemEntityMixin` (`playerTouch`).
+- `fabric/src/mc26_3` and `fabric/src/mc26_4` hold what differs per Minecraft version (`CommandsMixin`, `CommandCompat`). `build.gradle` picks one from `minecraft_version`; anything not starting with `26.4` gets `mc26_3`. Change both together, and add a directory when a Minecraft update breaks a hook.
+
+Intentional differences from Paper:
+- No vanish integration (so no `monitoring.vanish-changes` key) and no bStats.
+- `monitoring.by-plugin` and `%plugin%` only work for commands typed as `modid:command`.
+- Only the server console and RCON count as console; command blocks and functions are ignored.
+- Creative `take`/`place`/`drop` labels are guesses on both platforms and can disagree.
 
 ## Key Directories
-- `src/main/java/com/github/tejaslamba2006/adminwatchdog/` — all code (9 classes).
-- `src/main/resources/` — `plugin.yml`, `config.yml`, `messages.yml`.
-- Ignore: `folia-test-server/`, `.github/`, `graphify-out/`, `bin/`, `hs_err_pid*.log`, `pom.xml.versionsBackup`, `.omc`, `.remember`, `.claude`, stray `download…sort=version` file.
+- `src/main/java/...`, `src/main/resources/`: Paper plugin.
+- `fabric/src/main/`: Fabric code shared by all versions; `fabric/src/mc26_*/`: per-version code; `fabric/src/gametest/`: real-client tests.
+- `folia-test-server/`: local manual-test server (gitignored).
+- Ignore: `graphify-out/`, `graft/`, `bin/`, `.omc/`, `.remember/`, `hs_err_pid*.log`, `pom.xml.versionsBackup`.
 
 ## Development Commands
+`JAVA_HOME` must point to JDK 25 for both builds.
+
 ```bash
-mvn clean package   # -> target/AdminWatchdog.jar (default goal)
+# Paper -> target/AdminWatchdog.jar
+mvn clean package
+mvn clean package -Dpaper.api.version=<paper-api-version>   # compile against another Paper API
+
+# Fabric -> fabric/build/libs/AdminWatchdog-Fabric-<version>+mc<minecraft>.jar
+cd fabric
+gradle build                                                                      # 26.3 (default)
+gradle build -Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.0+26.4.1       # one jar per Minecraft version
 ```
-No test, lint, or format commands exist. Manual run: copy jar to `folia-test-server/plugins/` and restart that server.
+
+Use an installed `gradle` (9.8.2 works): there is no wrapper, although a comment in `fabric/gradle.properties` mentions `./gradlew`. No lint, format, or CI configuration exists.
 
 ## Code Conventions & Common Patterns
-- **Folia scheduling**: `plugin.yml` has `folia-supported: true`. NEVER use `getServer().getScheduler()`. Use `getAsyncScheduler()` (background/repeating), `getGlobalRegionScheduler()` (global work, console replies), `player.getScheduler()` (messaging a player). Async callbacks in `Commands` must route replies through these schedulers.
-- **No blocking on tick threads**: Discord POSTs run on daemon `AdminWatchdog-Discord`; DB access and `commands.log` appends are serialized on daemon `AdminWatchdog-AuditLog` (avoids "database is locked"). Async scheduler tasks only enqueue work onto these executors.
-- **Bukkit objects stay on caller thread**: `DiscordManager.sendEmbed` clones `ItemStack` and builds JSON on the caller, posts on the executor.
-- **Optional integrations**: SuperVanish/EssentialsX are `provided` + soft-depend; guard with `Class.forName`/plugin checks before registering nested handlers so absent plugins never class-load.
-- **Config is live**: managers read `plugin.getConfig()` directly; `/adminwatchdog reload` calls `ConfigManager.reloadConfigs()` (re-migrates, reloads messages, recompiles patterns) and reloads Discord batching.
-- **Messages**: user-facing text via `ConfigManager.getMessage`/`getMessageComponent` with `%placeholder%` replacement; add new strings to `messages.yml` (missing keys merge automatically on every load).
-- **Custom-response matching** (`ConfigManager.findMatchingCustomResponse`, single entry point): case-insensitive; sorted by word count desc, then advanced (`*`/comparators) patterns; `*` = one argument; `>`,`<`,`>=`,`<=`,`==` compare numeric args; separate player/console lists with legacy flat-section fallback; typed + canonical alias variants are tried.
-- **Blacklist**: prefix match on typed and canonical variants; legacy `monitoring.command-blacklist.commands` used when player/console lists empty; `//` (WorldEdit) commands skip alias expansion.
-- **Permissions**: bypass nodes `adminwatchdog.bypass.*` are checked on the `Player` in `CommandListener`; subcommand perms `adminwatchdog.reload`, `.history`, `.update.check`, `.update.notify`. Full tree in `plugin.yml`. (`adminwatchdog.monitor` is declared but monitoring uses configured permission names.)
-- **Error handling**: startup/migration failures log message + stack trace; DB/file/Discord/optional-API errors log warnings, stack traces only when debug is on. Discord warnings throttled to 1 per 30s. `MinecraftApiHelper.getCustomName` returns `""` on any exception; callers treat empty as "no custom name"; preserve this.
-- **Shutdown**: executors wait up to 5s; `AuditLogStorage` queues connection close after pending work.
+**Threading**
+- Paper must stay Folia-safe: use `getAsyncScheduler()` for background work, `getGlobalRegionScheduler()` for console and global work, `player.getScheduler()` for anything touching a player. `getServer().getScheduler()` throws on Folia.
+- Discord HTTP and database/file work each run on their own single-thread daemon executor (`AdminWatchdog-Discord`, `AdminWatchdog-AuditLog`). Send all DB access through the audit executor; a second thread brings back "database is locked". Both get up to 5s to drain on shutdown.
+- Read Bukkit objects on the calling thread. `DiscordManager.sendEmbed` clones the `ItemStack` and builds the JSON before handing off.
+- Fabric returns to the server thread with `MinecraftServer.execute()`. Packet handlers run first on the network thread and are then re-queued, so a HEAD hook on one needs the `isSameThread()` guard used in `ServerGamePacketListenerImplMixin`, or events are logged twice.
+
+**Config and messages**
+- `/adminwatchdog reload` re-reads both files, recompiles custom-response patterns, and restarts Discord batching. State derived from config must be rebuilt there too.
+- New config key: add it to both `config.yml` files, then bump `config-version` in both and `CURRENT_CONFIG_VERSION` in both `ConfigManager` classes (all currently 6). Migration adds missing keys and keeps user values.
+- User-facing text goes in both `messages.yml` files and is read with `getMessage`/`getMessageComponent`. Missing keys merge on load with no version bump. A key that is absent from the shipped file is posted to Discord as `Message not found: ...`.
+
+**Command matching** (`ConfigManager.findMatchingCustomResponse`)
+- Case-insensitive. More words win; at equal word count, patterns with `*` or comparators win. `*` matches one argument; `>`, `<`, `>=`, `<=`, `==` compare numbers.
+- Typed and canonical alias forms are both tried (`/lp` and `/luckperms`), except for `//` commands.
+- The legacy flat `custom-responses` layout is a fallback for players only.
+
+**Permissions**
+- Bypass nodes: `adminwatchdog.bypass.{commands,creative,customresponses,gamemode}`. Commands and update notices: `adminwatchdog.{reload,history,update.check,update.notify}`.
+- On Fabric these go through the Fabric permission API; bypass nodes default to denied.
+
+**Error handling**
+- Monitoring must never break the server: Fabric hooks catch and log `Throwable`, and Discord warnings are throttled to one per 30s.
+- DB and file write failures are only logged when debug is on. Turn debug on before concluding that logging works.
+- `MinecraftApiHelper.getCustomName` returns `""` on failure and callers read that as "no custom name".
+
+**Optional plugins**: register SuperVanish and EssentialsX handlers only after the `Class.forName` probe, so their classes never load when the plugin is absent.
+
+**Naming**: mixin handler methods are prefixed `adminwatchdog$`.
 
 ## Important Files
-- `pom.xml` — Java 25, Shade 3.6.1, resource filtering OFF; `paper.api.version` property picks the API to compile against.
-- `src/main/resources/plugin.yml` — commands, permissions, softdepend (`SuperVanish`, `PremiumVanish`, `Essentials`).
-- `src/main/resources/config.yml` — top-level keys: `discord`, `custom-responses`, `monitoring`, `logging`, `update-checker`, `general`, `config-version`.
-- `src/main/resources/messages.yml` — namespaces `plugin`, `commands`, `history`, `vanish`, `creative-action`, `logging`, `discord`, `update`, `errors`, `prefixes`.
-- `CHANGELOG.md` (technical), `modrinith.md` (player-facing Modrinth copy; filename spelled this way; may lag the current version), `CLAUDE.md`.
+- `pom.xml`, `src/main/resources/plugin.yml` (commands, permission tree, soft dependencies).
+- `src/main/resources/{config,messages}.yml` and their copies in `fabric/src/main/resources/`.
+- `fabric/build.gradle`, `fabric/gradle.properties`, `fabric/src/main/resources/{fabric.mod.json,adminwatchdog.mixins.json}`.
+- `CHANGELOG.md`: technical (class names, root cause). `modrinith.md` (sic): plain-language Modrinth page copy, currently behind the released version.
+- `README.md` still claims a Guava cache, GitHub update polling, and Minecraft 1.20+; trust the code.
 
 ## Runtime/Tooling Preferences
-- JDK 25, Maven. Repos: PaperMC, JitPack (SuperVanish), EssentialsX.
-- Deps: Paper API (provided); Gson 2.10.1, bStats 3.1.0, sqlite-jdbc 3.46.1.3 (bundled); SuperVanish, EssentialsX (provided).
-- Shade relocates `org.bstats` only. Do NOT relocate sqlite-jdbc (native loader breaks).
-- Version lives in TWO places: `pom.xml` `<version>` and `plugin.yml` `version:` (currently 1.5.0). Bump both on release.
-- Config schema change: bump `config-version` in `config.yml` AND `CURRENT_CONFIG_VERSION` in `ConfigManager.java` (currently 6). Migration recursively injects missing keys, keeps existing values, only warns if on-disk version is newer.
-- Commits: conventional-ish prefixes (`feat:`, `docs:`, `refactor:`, `chore:`). NEVER add `Co-Authored-By: Claude` trailers. Keep `CHANGELOG.md` technical (class/API names, root cause); keep Modrinth copy separate and plain-language.
+- Java 25, Maven for the plugin, Gradle for the mod. Do not merge the builds.
+- Shade relocates only `org.bstats`. Leave `sqlite-jdbc` unrelocated, because relocation breaks its native loader.
+- Mixins use `defaultRequire: 1`, so a hook that no longer matches fails at load instead of silently doing nothing.
+- The Fabric entrypoint is `main`, not `server`, so the mod also loads in the client gametest JVM.
+
+**Release**
+1. Bump the version: plugin in `pom.xml` and `src/main/resources/plugin.yml`, mod in `mod_version` in `fabric/gradle.properties`. Either can be released alone. Both share one Modrinth project, and the Paper `UpdateChecker` takes the newest `release` of any loader, so a Fabric release published last shows Paper servers a false update notice.
+2. Update `CHANGELOG.md`.
+3. Commit, and check that `git status --short src fabric pom.xml` lists no source changes, so the published jars can be rebuilt from git.
+4. Build the plugin jar and one Fabric jar per Minecraft version.
+
+**Commits**: prefixes such as `feat:`, `fix(fabric):`, `docs:`, `build:`, `test:`. Never add a `Co-Authored-By: Claude` trailer.
 
 ## Testing & QA
-No automated tests (`src/test` absent, no test deps, no surefire/checkstyle/spotless). Verify manually:
-1. `mvn clean package`
-2. Copy `target/AdminWatchdog.jar` to `folia-test-server/plugins/`, restart, confirm no `onEnable` errors.
-3. Run monitored commands as op and non-op; check Discord output and `/adminwatchdog history <player>`.
-4. For config changes, edit files and run `/adminwatchdog reload`.
+There are no unit tests and no coverage target. The automated test is `CreativeEventsGameTest` (Fabric client gametest API), which drives a real Minecraft client: gamemode change, creative take, creative drop. It opens a window; drop `-PnoXvfb` on a machine without a display.
+
+**Fabric mod**: starts its own dedicated server and webhook receiver. Checks the audit DB, `commands.log`, webhook bodies, and pickup by a fake player.
+
+```bash
+cd fabric
+gradle runClientGameTest -PnoXvfb -Pawtest -Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.0+26.4.1
+```
+
+**Paper/Folia plugin**: the same test against a server you have already started. It checks only `commands.log` and webhook bodies.
+
+```bash
+AWTEST_EXTERNAL=127.0.0.1:25565 AWTEST_HOOK_PORT=8765 AWTEST_LOGDIR=/path/to/server/plugins/AdminWatchdog \
+  gradle runClientGameTest -PnoXvfb -Pawtest -Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.0+26.4.1
+```
+
+The server needs `online-mode=false`, `Player0` as op and in survival, file logging on, and `webhook-url` set to `http://127.0.0.1:8765/`. Clear old `commands*.log` files first, because the test counts every matching line. The client version must match the server, so 26.2 cannot be tested this way.
+
+`-Pawtest` widens the mod's environment and Minecraft range to `*`. Never publish a jar built with it.
+
+**Which check to run**
+- Fabric mixin or per-version code: build for 26.3 and 26.4.1, then start a server on each with `-Dadminwatchdog.mixinAudit=true` and look for `Mixin audit passed`.
+- Creative, gamemode, or logging code: the gametest for the platform you changed.
+- Anything else on Paper (vanish, console commands, custom responses, reload, Folia scheduling): copy the jar to `folia-test-server/plugins/`, restart, run the feature, then check the console and `/adminwatchdog history <player>`.
